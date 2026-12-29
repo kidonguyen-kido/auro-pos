@@ -101,6 +101,7 @@ function dialog(title,body,save,submit){
   $('modal').scrollTop=0;
 }
 function closeBox(){
+  delete spots.modal;delete spots.theme;
   receipt=null;if($('modal').contains($('toast')))document.body.append($('toast'));
   if($('modal').open)$('modal').close();$('content').innerHTML='';
 }
@@ -239,11 +240,27 @@ function showQueue(){
 
 /* ---------- Điều hướng ---------- */
 function show(html){$('page').innerHTML=html;$('page').classList.remove('in');void $('page').offsetWidth;$('page').classList.add('in')}
+/* ---------- Trượt liền mạch ---------- */
+// Ô đang chọn nằm trên một nền riêng, trượt từ chỗ cũ sang chỗ mới sau mỗi lần vẽ lại.
+const calm=matchMedia('(prefers-reduced-motion:reduce)');
+let spots={};
+function pills(){
+  for(const s of document.querySelectorAll('.segment,#filters')){
+    const on=s.querySelector('.active');if(!on||s.querySelector('.pill'))continue;
+    const key=s.id||(s.closest('#cart')?'cart':s.closest('#themeRow')?'theme':'modal'),old=spots[key],x=on.offsetLeft,w=on.offsetWidth;if(!w)continue;
+    const p=document.createElement('i');p.className='pill';p.style.cssText=`left:${x}px;top:${on.offsetTop}px;width:${w}px;height:${on.offsetHeight}px`;s.prepend(p);spots[key]={x,w};
+    if(old&&old.x!==x&&!calm.matches)p.animate([{transform:`translateX(${old.x+old.w/2-x-w/2}px) scaleX(${old.w/w})`},{transform:'none'}],{duration:320,easing:'cubic-bezier(.22,1.2,.36,1)'});
+  }
+}
+addEventListener('resize',()=>{spots={};document.querySelectorAll('.pill').forEach(p=>p.remove());pills()});
 function go(i,editing=false,prior=false){
+  $('page').dataset.dir=i<tab||(i===tab&&selling&&!editing)?'back':'on';delete spots.filters;delete spots.periods;
+  const hop=i!==tab&&!calm.matches;
   nav++;peek='';closeBox();tab=i;selling=i===0&&editing;category='';window.scrollTo(0,0);
   if(!$('tabs').children.length)$('tabs').innerHTML=labels.map((l,j)=>btn('tab',icon(j)+l,'',j)).join('');
   $('tabs').style.setProperty('--i',i);
   [...$('tabs').children].forEach((b,j)=>{b.classList.toggle('active',i===j);if(i===j)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+  if(hop)$('tabs').children[i].querySelector('svg').animate([{transform:'none'},{transform:'translateY(-5px) scale(1.12)'},{transform:'translateY(1px) scale(.96)'},{transform:'none'}],{duration:380,easing:'ease-out'});
   if((i||editing)&&!history.state?.auro)history.pushState({auro:1},'');
   if(selling){
     show(`<div class="sale"><section><div class="row"><h1 class="grow">${cart.table?'Bàn '+esc(cart.table):cart.no?'Sửa đơn #'+esc(cart.no):'Chọn món'}</h1><span class="muted" id="count"></span></div>${search('Tìm tên món…')}<div id="filters"></div><div id="products"></div></section><aside id="cart" aria-label="Giỏ hàng"></aside><div id="scrim" data-act="back"></div><div id="dock"></div></div>`);
@@ -294,6 +311,7 @@ function filters(){
   const cats=[...new Set(state.menu.filter(p=>tab||p.available).map(p=>p.category))];
   if(category&&!cats.includes(category))category='';
   $('filters').innerHTML=['',...cats].map(c=>btn('category',esc(c||'Tất cả'),c===category?'active':'',c)).join('');
+  pills();
 }
 let tiles=new Map();
 function products(enter){
@@ -346,7 +364,7 @@ function drawCart(){
   const list=el.querySelector('.list');list.scrollTop=scroll;if(cart.items.some(v=>!drawn.has(v.id+'|'+v.pref)))list.querySelector('.new:last-child')?.scrollIntoView({block:'nearest'});
   drawn=keys;
   if(!locked)$('discount').oninput=()=>{cart.discount=val('discount')===''?0:number('discount');if(isNaN(cart.discount))cart.discount=-1;persist();totals()};
-  totals();
+  totals();pills();
 }
 function totals(){
   const total=sub()-cart.discount,err=total<0||cart.discount<0,n=cart.items.reduce((s,v)=>s+v.qty,0),paid=cart.status==='PAID',off=err||(!n&&!paid);
@@ -396,6 +414,7 @@ function checkout(method=cash){
     '<button type="button" id="pay" data-act="pay" class="primary full" disabled>Xác nhận thanh toán</button>');
   if(method===cash){$('received').oninput=calc;calc()}
   else $('verified').onchange=()=>{$('pay').disabled=!$('verified').checked};
+  pills();
 }
 function calc(){
   const diff=number('received')-(sub()-cart.discount);
@@ -568,6 +587,7 @@ function drawReport(){
   nav++;
   if(!$('reportBody'))show('<h1>Báo cáo</h1><div class="segment" id="periods"></div><div id="reportBody"></div>');
   $('periods').innerHTML=Object.entries(periods).map(([k,v])=>btn('period',v,period===k?'active':'',k)).join('');
+  pills();
   report=null;const key=period;
   return view('report.'+key,()=>api('report',{period:key}),reportHTML,'reportBody');
 }
@@ -615,6 +635,7 @@ function settings(){
       saveState();$('shop').textContent=state.settings.name;closeBox();notice('Đã lưu cài đặt.');
     });
   $('content').insertAdjacentHTML('beforeend',themeRow()+'<div class="quick">'+btn('pin','Đổi PIN')+btn('hide','Khóa màn hình')+(canInstall()?btn('install','Cài app'):'')+'</div>'+sheetLink()+'<p><small>Auro POS '+VERSION+'</small></p>');
+  pills();
 }
 function newPin(){
   const attrs='type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required';
@@ -699,7 +720,7 @@ function dropLine(owner,v,h){
 /* ---------- Giao diện sáng, tối ---------- */
 const themes={auto:'Tự động',light:'Sáng',dark:'Tối'};
 const themeRow=()=>'<div id="themeRow"><label>Giao diện</label><div class="segment">'+Object.entries(themes).map(([k,v])=>btn('theme',v,themeChoice()===k?'active':'',k)).join('')+'</div></div>';
-function setTheme(v){store('theme',v);applyTheme();if($('themeRow'))$('themeRow').outerHTML=themeRow()}
+function setTheme(v){store('theme',v);applyTheme();if($('themeRow')){$('themeRow').outerHTML=themeRow();pills()}}
 
 /* ---------- Thao tác ---------- */
 const jobOf=key=>queue().find(j=>j.data.key===key);
