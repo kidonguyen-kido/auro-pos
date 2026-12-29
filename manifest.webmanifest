@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Auro POS v1.0.5 alpha",
-  "short_name": "Auro POS α",
-  "description": "Quầy bán hàng Auro, bản thử",
+  "name": "Auro POS",
+  "short_name": "Auro POS",
+  "description": "Quầy bán hàng Auro",
   "lang": "vi",
   "start_url": "./",
   "scope": "./",

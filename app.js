@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='v1.0.5 alpha';
+const VERSION='v1.0.5';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf=new Intl.NumberFormat('vi-VN');
@@ -35,7 +35,8 @@ const skeleton=n=>'<div class="sk"></div>'.repeat(n);
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
 
 /* ---------- Lưu trên máy ---------- */
-const PRE='auro105.';
+// Khác tiền tố 'auro105.' của bản alpha: đơn thử và phiên cũ trên máy không bao giờ được gửi vào sổ thật.
+const PRE='auro.';
 function load(k){try{return JSON.parse(localStorage.getItem(PRE+k))}catch{return null}}
 function store(k,v){try{if(v==null)localStorage.removeItem(PRE+k);else localStorage.setItem(PRE+k,JSON.stringify(v));return true}catch{return false}}
 const blank=()=>({id:uuid(),items:[],type:types[0],discount:0,table:'',note:''});
@@ -46,7 +47,7 @@ function persist(){if(!store(draftKey,{cart,attempt}))notice('Máy không lưu �
 
 /* ---------- Máy chủ ---------- */
 async function rpc(fn,...args){
-  if(!API_URL)throw Error('App chưa được nối với máy chủ bản thử.');
+  if(!API_URL)throw Error('App chưa được nối với máy chủ.');
   const stop=new AbortController(),wait=setTimeout(()=>stop.abort(),50000);
   let answer;
   try{
@@ -227,7 +228,7 @@ function synced(job,o){
 function syncPill(){
   const el=$('sync'),q=queue(),bad=q.filter(j=>j.error).length,wait=q.length-bad;
   el.className='sync '+(bad||tries>2&&wait?'error':wait||offline?'wait':'');
-  el.textContent=bad?bad+' đơn cần kiểm tra':wait?(tries?'Chưa gửi được '+wait+' đơn, đang thử lại':'Đang lưu '+wait+' đơn…'):offline?'Đang mất mạng':'Quầy đang mở · α 1.0.5';
+  el.textContent=bad?bad+' đơn cần kiểm tra':wait?(tries?'Chưa gửi được '+wait+' đơn, đang thử lại':'Đang lưu '+wait+' đơn…'):offline?'Đang mất mạng':'Quầy đang mở · v1.0.5';
 }
 function showQueue(){
   const q=queue();
@@ -613,7 +614,7 @@ function settings(){
       state.settings=await api('settings',Object.fromEntries(['name','logo','address','phone','footer','width'].map(k=>[k,val(k)])));
       saveState();$('shop').textContent=state.settings.name;closeBox();notice('Đã lưu cài đặt.');
     });
-  $('content').insertAdjacentHTML('beforeend','<div class="quick">'+btn('pin','Đổi PIN')+btn('hide','Khóa màn hình')+(canInstall()?btn('install','Cài app'):'')+'</div>'+sheetLink()+'<p><small>Auro POS '+VERSION+' · bản thử, dùng dữ liệu bản sao</small></p>');
+  $('content').insertAdjacentHTML('beforeend','<div class="quick">'+btn('pin','Đổi PIN')+btn('hide','Khóa màn hình')+(canInstall()?btn('install','Cài app'):'')+'</div>'+sheetLink()+'<p><small>Auro POS '+VERSION+'</small></p>');
 }
 function newPin(){
   const attrs='type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required';
@@ -714,5 +715,5 @@ dots();lockHint();
 {
   const saved=load('state');
   if(auth&&saved&&Date.now()+auth.offset<auth.expires)start(saved,true);
-  else{if(auth){auth=null;store('auth',null)}if(!API_URL)$('pinError').textContent='App chưa được nối với máy chủ bản thử.'}
+  else{if(auth){auth=null;store('auth',null)}if(!API_URL)$('pinError').textContent='App chưa được nối với máy chủ.'}
 }
