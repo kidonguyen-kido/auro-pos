@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Auro POS v1.0.5 alpha",
+  "short_name": "Auro POS α",
+  "description": "Quầy bán hàng Auro, bản thử",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#a0302c",
+  "theme_color": "#a0302c",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

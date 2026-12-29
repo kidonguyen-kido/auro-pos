@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#a0302c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Auro POS α">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>AURO POS v1.0.5 alpha</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<section id="lock" aria-label="Mở khóa quầy">
+  <div class="unlock">
+    <img class="logo" src="icons/logo.svg" alt="AURO" width="168" height="50">
+    <p class="version">v1.0.5 alpha · bản thử</p>
+    <p id="lockHint">Nhập 6 số PIN để vào ca</p>
+    <div id="dots" role="img" aria-label="Mã PIN 6 số"></div>
+    <div id="pinError" role="alert"></div>
+    <div id="keys"></div>
+    <button type="button" id="install" class="ghost" hidden>Cài app vào máy</button>
+  </div>
+</section>
+<div id="shell" hidden>
+  <header><div class="wrap bar">
+    <img src="icons/logo.svg" alt="" width="68" height="20">
+    <div class="grow"><strong id="shop"></strong><button type="button" id="sync" class="sync" aria-live="polite"></button></div>
+    <button type="button" id="settings" class="icon" aria-label="Cài đặt"></button>
+    <button type="button" id="logout">Chốt ca</button>
+  </div><i id="progress" hidden></i></header>
+  <main id="page" class="wrap"></main>
+  <nav aria-label="Màn hình chính"><div id="tabs"></div></nav>
+</div>
+<dialog id="modal"><div id="content"></div></dialog>
+<dialog id="confirm" class="small"><div id="confirmBody"></div></dialog>
+<div id="printer"></div>
+<div id="toast" role="alert" hidden></div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
