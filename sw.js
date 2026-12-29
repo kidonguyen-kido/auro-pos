@@ -1,7 +1,7 @@
 'use strict';
 // Tăng VERSION mỗi lần đổi file giao diện để máy đã cài nhận bản mới.
-const VERSION='auro-1.0.5';
-const FILES=['./','app.css','app.js','config.js','manifest.webmanifest','icons/logo.svg','icons/receipt-logo.png','icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png'];
+const VERSION='auro-1.0.5-r2';
+const FILES=['./','app.css','app.js','theme.js','fonts/heading.woff2','config.js','manifest.webmanifest','icons/logo.svg','icons/receipt-logo.png','icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const c=await caches.open(VERSION);await c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})));
   // Máy còn bản alpha (nối với sổ thử) phải chuyển ngay, không chờ bấm "Cập nhật".
