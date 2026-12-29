@@ -7,7 +7,7 @@ const APP_REMOTE={
     const session=appUnlock_(pin);
     return {session,data:api(session.token,'init')};
   },
-  api:(token,action,data)=>api(token,action,data),
+  api:(token,action,data)=>action==='report'&&data&&data.day?dayReport_(token,data):api(token,action,data),
   closeShift:(token,pin,expected)=>{
     const r=closeShift(token,pin,expected);
     if(r.time)props_().deleteProperty('appSessions');
@@ -49,6 +49,20 @@ function appSessionCheck_(){
     // Ghi lần dùng gần nhất, mỗi máy nhiều nhất một lần mỗi phút.
     if(Date.now()-me[1]>60000){me[1]=Date.now();appSave_(s,s.list)}
   };
+}
+// Báo cáo của một ngày đã qua, chỉ đọc. Dùng lại report_ của Mã.gs, chỉ thay ngày trong lần gọi này.
+function dayReport_(token,x){
+  check_(x.period==='day');date_(x.day);
+  const today=saleDay_;
+  saleDay_=db=>{check_(x.day<=today(db),'Chưa có báo cáo của ngày này.');return x.day};
+  // balances_ gốc tạo dòng mới khi thiếu, nên ngày cũ đọc thẳng từ bảng, không ghi gì.
+  balances_=savedBalances_;
+  return api(token,'report',{period:'day'});
+}
+function savedBalances_(db,day){
+  const s=sheet_(db,'Bao_cao_ngay'),n=s.getLastRow()-1;if(n<1)return null;
+  const i=s.getRange(2,1,n,1).getValues().findIndex(r=>r[0] instanceof Date&&fmt_(r[0])===day);
+  return i<0?null:s.getRange(i+2,9,1,10).getValues()[0].map(v=>typeof v==='number'?v:null);
 }
 function appReply_(v){return ContentService.createTextOutput(JSON.stringify(v)).setMimeType(ContentService.MimeType.JSON)}
 function doPost(e){
