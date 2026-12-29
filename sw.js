@@ -1,6 +1,6 @@
 'use strict';
 // Tăng VERSION mỗi lần đổi file giao diện để máy đã cài nhận bản mới.
-const VERSION='auro-1.0.5-alpha.2';
+const VERSION='auro-1.0.5-alpha.3';
 const FILES=['./','app.css','app.js','config.js','manifest.webmanifest','icons/logo.svg','icons/receipt-logo.png','icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(VERSION).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'}))))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('auro-')&&k!==VERSION).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

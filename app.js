@@ -301,7 +301,7 @@ function products(enter){
   const a=state.menu.filter(p=>(tab||p.available||inCart.has(p.id))&&(!category||p.category===category)&&norm(p.name).includes(norm(val('search'))));
   const box=$('products');
   if(tab){
-    box.innerHTML=a.map(p=>`<article class="row"><span class="emoji">${esc(p.icon||'☕')}</span><span class="grow"><b>${esc(p.name)}</b><small>${esc(p.category)}</small></span><div class="right"><b>${money(p.price)}</b><small class="${p.available?'good':'bad'}">${p.available?'Đang bán':'Đã ẩn'}</small></div>${btn('edit','Sửa','',p.id)}</article>`).join('')||empty('Chưa có món phù hợp.');
+    box.className='list two';box.innerHTML=a.map(p=>`<article class="row"><span class="emoji">${esc(p.icon||'☕')}</span><span class="grow"><b>${esc(p.name)}</b><small>${esc(p.category)}</small></span><div class="right"><b>${money(p.price)}</b><small class="${p.available?'good':'bad'}">${p.available?'Đang bán':'Đã ẩn'}</small></div>${btn('edit','Sửa','',p.id)}</article>`).join('')||empty('Chưa có món phù hợp.');
     return;
   }
   $('count').textContent=a.length+' món';
@@ -336,12 +336,13 @@ function stale(v){if(cart.status==='PAID'&&cart.originalIds?.includes(v.id))retu
 let drawn=new Set();
 function drawCart(){
   const el=$('cart');if(!el||!selling)return;
-  const n=cart.items.reduce((s,v)=>s+v.qty,0),locked=!!attempt,keys=new Set(cart.items.map(v=>v.id+'|'+v.pref));
+  const n=cart.items.reduce((s,v)=>s+v.qty,0),locked=!!attempt,keys=new Set(cart.items.map(v=>v.id+'|'+v.pref)),scroll=el.querySelector('.list')?.scrollTop||0;
   el.innerHTML=`<div class="row"><h2 class="grow">${esc(cart.no?'#'+cart.no:'Giỏ hàng')} · ${n} món</h2>${locked||!n?'':btn('clear','Xóa','plain bad')}${btn('back','×','plain close mobile')}</div>
-  <div>${cart.items.map((v,i)=>`<div class="item ${drawn.has(v.id+'|'+v.pref)?'':'new'}">${locked?`<span class="info"><b>${esc(v.name)}</b></span>× ${v.qty}`:btn('cup',`<b>${esc(v.name)}</b><small>${esc(v.pref||'Đá')}${stale(v)?' · <span class="bad">Đã đổi giá</span>':''}</small>`,'info',i)+stepper(v,i)}<strong>${money(v.price*v.qty)}</strong></div>`).join('')||empty('Chạm vào món để thêm vào giỏ.')}</div>
+  <div class="list">${cart.items.map((v,i)=>`<div class="item ${drawn.has(v.id+'|'+v.pref)?'':'new'}">${locked?`<span class="info"><b>${esc(v.name)}</b></span>× ${v.qty}`:btn('cup',`<b>${esc(v.name)}</b><small>${esc(v.pref||'Đá')}${stale(v)?' · <span class="bad">Đã đổi giá</span>':''}</small>`,'info',i)+stepper(v,i)}<strong>${money(v.price*v.qty)}</strong></div>`).join('')||empty('Chạm vào món để thêm vào giỏ.')}</div>
   ${locked?'<p>Chưa rõ kết quả. Giữ nguyên đơn để kiểm tra lại.</p>'+btn('retry','Thử lại giao dịch','primary full'):
   `<div class="segment">${types.map(t=>btn('type',t,cart.type===t?'active':'',t)).join('')}</div>
   <div class="row"><div class="grow muted">Tạm tính<b class="block" style="color:var(--ink)">${money(sub())}</b></div><div class="grow">${field('discount','Giảm giá (₫)',cart.discount>0?cart.discount:'','inputmode="numeric" maxlength="12" placeholder="0" autocomplete="off"')}</div></div><div id="totals"></div>`}`;
+  const list=el.querySelector('.list');list.scrollTop=scroll;if(cart.items.some(v=>!drawn.has(v.id+'|'+v.pref)))list.querySelector('.new:last-child')?.scrollIntoView({block:'nearest'});
   drawn=keys;
   if(!locked)$('discount').oninput=()=>{cart.discount=val('discount')===''?0:number('discount');if(isNaN(cart.discount))cart.discount=-1;persist();totals()};
   totals();
