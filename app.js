@@ -84,11 +84,24 @@ function setBusy(on,b){
 function track(on){loading+=on?1:-1;$('progress').hidden=!loading}
 
 /* ---------- Thông báo và hộp thoại ---------- */
-function notice(msg,action){
+// Dấu đầu dòng: tích khi xong việc, vòng xoay khi đang chờ (câu kết thúc bằng …), chấm than cho phần còn lại.
+const marks={ok:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.6 4.6L19 7.4"/></svg>',info:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v8M12 18.4v.1"/></svg>'};
+function notice(msg,action,ok){
   const box=$('toast'),top=$('confirm').open?$('confirm'):$('modal').open?$('modal'):document.body;
-  top.append(box);box.hidden=true;box.textContent=msg;
+  top.append(box);box.hidden=true;
+  const wait=/…$/.test(msg),text=document.createElement('span');text.textContent=msg;box.innerHTML='<span class="mk '+(wait?'go':'')+'">'+(wait?'':marks[ok?'ok':'info'])+'</span>';box.append(text);
   if(action){const b=document.createElement('button');b.type='button';b.textContent=action.text;b.onclick=action.run;box.append(b)}
   void box.offsetWidth;box.hidden=false;clearTimeout(timer);if(!action)timer=setTimeout(()=>box.hidden=true,5000);
+  dropIn(box,text,top);
+}
+// Ở trang chính, thông báo rơi ra từ viền đầu trang rồi mở rộng. Trong hộp thoại thì hiện ở mép trên như trước.
+function dropIn(box,text,top){
+  const edge=top===document.body&&!$('shell').hidden?document.querySelector('header').getBoundingClientRect().bottom:0;
+  box.classList.toggle('drop',edge>0);if(!(edge>0))return;
+  box.style.setProperty('--drop',Math.round(edge+14)+'px');if(calm.matches)return;
+  const dot='inset(0 calc(50% - 23px) round 24px)';
+  box.animate([{transform:'translate(-50%,-58px)',clipPath:dot},{transform:'translate(-50%,6px)',clipPath:dot,offset:.45},{transform:'translate(-50%,0)',clipPath:'inset(0 0% round 24px)'}],{duration:520,easing:'cubic-bezier(.3,1.2,.4,1)'});
+  text.animate([{opacity:0},{opacity:0,offset:.55},{opacity:1}],{duration:560});
 }
 function dialog(title,body,save,submit){
   receipt=null;
@@ -235,7 +248,7 @@ async function drain(){
 function synced(job,o){
   delete cache.orders;forgetReports();
   if(!state)return;
-  if(job.action==='save')notice('Đã lưu đơn #'+o.no);
+  if(job.action==='save')notice('Đã lưu đơn #'+o.no,null,true);
   if(receipt===o.id&&$('modal').open)showReceipt(o,true);
   if(tab===1&&!selling&&!$('modal').open&&!busy)loadOrders();else warm();
 }
@@ -269,7 +282,7 @@ addEventListener('resize',()=>{spots={};document.querySelectorAll('.pill').forEa
 function go(i,editing=false,prior=false){
   $('page').dataset.dir=i<tab||(i===tab&&selling&&!editing)?'back':'on';delete spots.filters;delete spots.periods;reportDay='';
   const hop=i!==tab&&!calm.matches;
-  nav++;peek='';closeBox();tab=i;selling=i===0&&editing;category='';window.scrollTo(0,0);
+  nav++;peek='';dropPull();closeBox();tab=i;selling=i===0&&editing;category='';window.scrollTo(0,0);
   if(!$('tabs').children.length)$('tabs').innerHTML=labels.map((l,j)=>btn('tab',icon(j)+l,'',j)).join('');
   $('tabs').style.setProperty('--i',i);
   [...$('tabs').children].forEach((b,j)=>{b.classList.toggle('active',i===j);if(i===j)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
@@ -290,7 +303,7 @@ function go(i,editing=false,prior=false){
 }
 function home(){
   const n=cart.items.reduce((s,v)=>s+v.qty,0);
-  show('<h1>Bán hàng</h1><div class="launch">'+btn('newOrder',icon(8)+'Tạo đơn mới','primary')+btn('chooseOrder',icon(9)+'Sửa đơn')+'</div><div class="lines">'+
+  show('<h1>Bán hàng</h1><div class="launch">'+btn('newOrder','<span class="art" aria-hidden="true"><i></i><i></i><i></i></span>'+icon(8)+'Tạo đơn mới','primary')+btn('chooseOrder',icon(9)+'Sửa đơn')+'</div><div class="lines">'+
     (n||attempt||cart.version?btn('resume','<span><b>Tiếp tục đơn đang mở</b><small>'+n+' món · '+money(sub()-Math.max(0,cart.discount))+'</small></span>'+'<span aria-hidden="true">›</span>'):'')+'<div id="priorBox"></div></div><div id="today"></div>');
   priorBanner();today();
 }
@@ -313,10 +326,11 @@ async function view(key,fetcher,render,target){
     const v=await fetcher();if(!state)return;
     if(key)cache[key]=v;if(key==='report.day')reportAt=Date.now();
     if(id===nav&&(!old||JSON.stringify(old)!==JSON.stringify(v)))render(v);
+    return true;
   }catch(e){
     if(id!==nav||!state)return;
     if(expired(e))return fail(e);
-    if(old)notice('Đang xem số liệu cũ. '+plain(e));else $(target).innerHTML=empty(esc(plain(e)))+btn('reload','Thử lại','full');
+    if(old)notice('Đang xem số liệu cũ. '+plain(e));else $(target).innerHTML='<p class="empty oops">'+esc(plain(e))+'</p>'+btn('reload','Thử lại','full');
   }finally{track(false)}
 }
 
@@ -325,9 +339,13 @@ function filters(){
   const cats=[...new Set(state.menu.filter(p=>tab||p.available).map(p=>p.category))];
   if(category&&!cats.includes(category))category='';
   $('filters').innerHTML=['',...cats].map(c=>btn('category',esc(c||'Tất cả'),c===category?'active':'',c)).join('');
+  if(!tab){const m=hues();for(const b of $('filters').children){const c=m.get(b.dataset.val);if(c)b.style.setProperty('--c',c)}}
   pills();
 }
 let tiles=new Map();
+// Mỗi nhóm món một màu, theo thứ tự nhóm xuất hiện trong menu.
+const HUES=['#e3bf98','#bcd79a','#ffc978','#f2b8a0','#dfb3dc','#f0d870','#a9cfe0'];
+function hues(){const m=new Map();for(const p of state.menu)if(!m.has(p.category))m.set(p.category,HUES[m.size%HUES.length]);return m}
 function products(enter){
   if(!$('products'))return;
   const inCart=new Set(cart.items.map(v=>v.id));
@@ -340,9 +358,9 @@ function products(enter){
   $('count').textContent=a.length+' món';
   const groups=new Map();
   for(const p of a){const m=p.category==='Wine'&&p.name.match(/^(.+) · (Glass|Bottle)$/),k=m?'wine:'+m[1]:p.id;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p)}
-  tiles=new Map();const num=counts();
+  tiles=new Map();const num=counts(),hue=hues();
   box.className='grid';
-  box.innerHTML=[...groups].map(([k,g],i)=>{const html=tileHTML(g,num);tiles.set(k,{g,sig:sigOf(g,num),el:null});return `<div class="tile ${g.some(p=>inCart.has(p.id))?'chosen':''}" data-tile="${esc(k)}" style="--n:${i}">${html}</div>`}).join('')||empty('Chưa có món phù hợp.');
+  box.innerHTML=[...groups].map(([k,g],i)=>{const html=tileHTML(g,num);tiles.set(k,{g,sig:sigOf(g,num),el:null});return `<div class="tile ${g.some(p=>inCart.has(p.id))?'chosen':''}" data-tile="${esc(k)}" style="--n:${i};--c:${hue.get(g[0].category)}">${html}</div>`}).join('')||empty('Chưa có món phù hợp.');
   for(const el of box.children){const t=tiles.get(el.dataset.tile);if(t)t.el=el}
   if(enter){void box.offsetWidth;box.classList.add('in')}
 }
@@ -474,7 +492,7 @@ async function sendAttempt(){
   if(o.day!==state.today){state.prior=null;state.priorTime=1}
   cart=blank();attempt=null;persist();$('cart')?.classList.remove('open');
   if(selling){products();drawCart()}
-  if(req.action==='pay')showReceipt(o);else{closeBox();notice('Đã lưu đơn #'+o.no)}
+  if(req.action==='pay')showReceipt(o);else{closeBox();notice('Đã lưu đơn #'+o.no,null,true)}
   warm();
 }
 
@@ -572,7 +590,7 @@ function edit(id){
   dialog(id?'Sửa món':'Thêm món',field('name','Tên món',p.name,'required maxlength="80"')+field('cat','Danh mục',p.category,'required maxlength="50" list="catChoices"')+'<datalist id="catChoices">'+[...new Set([...(state.menuCats||[]),...state.menu.map(p=>p.category)])].sort().map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist>'+
     amountField('price','Giá (₫)',p.price)+field('emoji','Biểu tượng',p.icon,'maxlength="12"')+tick('available','Đang bán',p.available),'Lưu món',async()=>{
     state.menu=await api('product',{...p,name:val('name'),price:number('price'),category:val('cat'),icon:val('emoji'),available:$('available').checked});
-    saveState();closeBox();filters();products();notice('Đã lưu món.');
+    saveState();closeBox();filters();products();notice('Đã lưu món.',null,true);
   });
 }
 const saveState=()=>{const {prior,priorTime,checking,...rest}=state;store('state',rest)};
@@ -608,7 +626,7 @@ function editEntry(id){
   dialog(v.type==='INCOME'?'Sửa khoản thu':'Sửa khoản chi',field('date','Ngày bán hàng',v.day,'type="date" readonly')+select('cat','Danh mục',cats.includes(v.category)?cats:[v.category,...cats],v.category)+
     amountField('amount','Số tiền (₫)',v.amount)+field('desc','Mô tả',desc,'maxlength="300" required')+select('via','Phương thức',methods,v.method)+(open?'':'<p>Ca này đã chốt và đã đếm tiền, nên chỉ sửa được danh mục và mô tả.</p>'),'Lưu thay đổi',async()=>{
     await api('editEntry',{id,category:val('cat'),amount:number('amount'),note:val('desc'),method:val('via'),old:[v.category,desc,v.amount,v.method]});
-    delete cache.ledger;forgetReports();peek='';closeBox();ledger();notice('Đã sửa khoản này.');
+    delete cache.ledger;forgetReports();peek='';closeBox();ledger();notice('Đã sửa khoản này.',null,true);
   });
   if(!open)$('amount').disabled=$('via').disabled=true;
 }
@@ -650,14 +668,47 @@ async function pastReport(day){
   return {...r,past:true};
 }
 const loadReport=(key,day)=>day?pastReport(day):api('report',{period:key});
+/* ---------- Biểu đồ trong báo cáo ---------- */
+// Tính từ các dòng bán hàng có sẵn trong báo cáo, tổng các cột bằng doanh số POS gốc. Không gọi thêm máy chủ.
+const pad=n=>String(n).padStart(2,'0'),graphText={hour:h=>h+'h',span:h=>h+'h–'+(h+1)%24+'h',mo:i=>'T'+(i+1),month:i=>'Tháng '+(i+1)};
+function salesBars(r){
+  const sold=r.rows.filter(v=>v[2]==='Bán hàng'&&Number.isFinite(v[5])),sum=new Map();if(!sold.length||!sold.some(v=>v[5]>0))return null;
+  const day=s=>Number(s.slice(8,10)),utc=s=>Date.UTC(+s.slice(0,4),s.slice(5,7)-1,day(s)),dm=t=>{const d=new Date(t);return pad(d.getUTCDate())+'/'+pad(d.getUTCMonth()+1)};
+  // Ngày bán hàng kéo qua nửa đêm, nên giờ sau 0h xếp sau 23h.
+  let at,name,full,title,from=0,to;
+  if(period==='day'){at=v=>(Number(v[1].slice(0,2))+19)%24;name=i=>graphText.hour((i+5)%24);full=i=>graphText.span((i+5)%24);title='Đơn bán theo giờ'}
+  else if(period==='month'){at=v=>day(v[0])-1;name=i=>String(i+1);full=i=>pad(i+1)+'/'+r.label.slice(5,7);title='Đơn bán theo ngày';to=(r.label===state.today.slice(0,7)?day(state.today):new Date(Date.UTC(+r.label.slice(0,4),+r.label.slice(5,7),0)).getUTCDate())-1}
+  else if(period==='quarter'){const start=Date.UTC(+r.label.slice(0,4),(r.label.slice(-1)-1)*3,1);at=v=>Math.floor((utc(v[0])-start)/6048e5);name=i=>dm(start+i*6048e5);full=i=>'Tuần từ '+dm(start+i*6048e5);title='Đơn bán theo tuần'}
+  else{at=v=>Number(v[0].slice(5,7))-1;name=graphText.mo;full=graphText.month;title='Đơn bán theo tháng'}
+  for(const v of sold){const i=at(v);if(!(i>=0))return null;const s=sum.get(i)||[0,0];s[0]+=v[5];s[1]++;sum.set(i,s)}
+  if(period==='day')from=Math.min(...sum.keys());to=Math.max(to||0,...sum.keys());
+  return {title,bars:Array.from({length:to-from+1},(_,k)=>{const i=k+from,[amount,n]=sum.get(i)||[0,0];return {name:name(i),full:full(i),amount,n}})};
+}
+let bars=null;
+function graph(r){
+  bars=salesBars(r);if(!bars)return '';
+  const a=bars.bars,max=Math.max(...a.map(v=>v.amount)),step=Math.ceil(a.length/7),paid=r.cash+r.bank,cash=Math.round(r.cash/paid*100),old=$('reportBody').querySelector('.graph');
+  return '<article class="graph '+(old?'still':'')+'"><h3>'+bars.title+'</h3><p class="say"></p><div class="plot">'+a.map((v,i)=>'<button type="button" aria-label="'+v.full+': '+money(v.amount)+'"><i style="height:'+(v.amount>0?Math.max(2,v.amount/max*100):0)+'%;--n:'+i+'"></i></button>').join('')+'</div><div class="axis" aria-hidden="true">'+a.map((v,i)=>'<span>'+(i%step?'':v.name)+'</span>').join('')+'</div>'+
+    (r.cash>=0&&r.bank>=0&&paid>0?'<div class="split" aria-hidden="true">'+(r.cash?'<i class="cash" style="flex:'+r.cash/paid+'"></i>':'')+(r.bank?'<i class="bank" style="flex:'+r.bank/paid+'"></i>':'')+'</div><div class="keys"><span class="cash">Tiền mặt '+cash+'%</span><span class="bank">Chuyển khoản '+(100-cash)+'%</span></div>':'')+'</article>';
+}
+// Chạm hoặc rê ngang qua các cột để xem từng mốc. Buông chuột ra thì về mốc cao nhất.
+function watchGraph(){
+  const plot=$('reportBody').querySelector('.plot');if(!plot)return;
+  const a=bars.bars,top=a.reduce((m,v,i)=>v.amount>a[m].amount?i:m,0);
+  const say=i=>{const v=a[i],n=v.n;[...plot.children].forEach((b,j)=>b.classList.toggle('on',i===j));plot.parentNode.querySelector('.say').innerHTML='<small>'+(i===top?'Cao nhất: ':'')+v.full+'</small><b>'+money(v.amount)+'</b> · '+n+' đơn'};
+  const point=e=>{const r=plot.getBoundingClientRect();say(Math.max(0,Math.min(a.length-1,Math.floor((e.clientX-r.left)/r.width*a.length))))};
+  plot.onpointerdown=plot.onpointermove=point;plot.onpointerleave=e=>{if(e.pointerType==='mouse')say(top)};
+  [...plot.children].forEach((b,i)=>b.onfocus=()=>{if(b.matches(':focus-visible'))say(i)});say(top);
+}
 function reportHTML(r){
   report=r;const max=Math.max(Math.abs(r.income),r.expense,1),n=r.past?0:queue().length;
   const title=period==='day'?vn(r.label):period==='quarter'?r.label.replace(/(\d+) Q(\d)/,'Quý $2 / $1'):period==='month'?r.label.split('-').reverse().join('/'):r.label;
   $('reportBody').innerHTML=(n?'<article class="bad"><b>Chưa gồm '+n+' đơn đang chờ lưu.</b></article>':'')+'<h2>'+title+'</h2><div class="metrics"><article class="lead"><small>Tổng doanh thu</small><strong>'+money(r.sales)+'</strong></article>'+
     [['Tổng thu',money(r.income)],['Tổng chi',money(r.expense)],['Chênh lệch thu chi',money(r.net)],['Số bill đã bán',r.count],['Chưa thanh toán trong kỳ',money(r.unpaid)],['Tổng còn phải thu',money(r.allUnpaid)]].map(([a,b])=>'<article><small>'+a+'</small><strong>'+b+'</strong></article>').join('')+
-    '</div><article>'+[['Tổng thu',r.income],['Tổng chi',r.expense]].map(([a,b],i)=>pair(a,money(b))+'<div class="meter"><i style="width:'+Math.abs(b)/max*100+'%;background:'+(i||b<0?'#c98350':'var(--red)')+'"></i></div>').join('')+
+    '</div>'+graph(r)+'<article>'+[['Tổng thu',r.income],['Tổng chi',r.expense]].map(([a,b],i)=>pair(a,money(b))+'<div class="meter"><i style="width:'+Math.abs(b)/max*100+'%;background:'+(i||b<0?'#c98350':'var(--red)')+'"></i></div>').join('')+
     '</article><article>'+[['Doanh số POS gốc',r.gross],['Thu thêm trên bill',r.extra],['Doanh thu ngoài POS',r.outside],['Thu khác',r.other-r.extra-r.outside],['Hoàn tiền',r.refund],['Bán tiền mặt',r.cash],['Bán chuyển khoản',r.bank]].map(([a,b])=>pair(a,money(b))).join('')+
     '</article>'+balancePanel(r)+'<div class="row">'+sheetLink()+btn('csv','Xuất CSV','primary grow')+'</div>';
+  watchGraph();
 }
 function balancePanel(r){
   if(r.past&&(!r.balances||r.balances.every(v=>v===null)))return '<h2>Đối chiếu số dư</h2><article><small>Ngày này không có số dư đã lưu.</small></article>';
@@ -692,7 +743,7 @@ function settings(){
   dialog('Cài đặt',field('name','Tên quán',c.name,'maxlength="60" required')+field('logo','Logo (URL HTTPS)',c.logo,'type="url" maxlength="400"')+field('address','Địa chỉ',c.address,'maxlength="160"')+field('phone','Điện thoại',c.phone,'maxlength="30"')+
     field('footer','Lời cảm ơn',c.footer,'maxlength="160" required')+select('width','Khổ giấy (mm)',['58','80'],c.width),'Lưu cài đặt',async()=>{
       state.settings=await api('settings',Object.fromEntries(['name','logo','address','phone','footer','width'].map(k=>[k,val(k)])));
-      saveState();$('shop').textContent=state.settings.name;closeBox();notice('Đã lưu cài đặt.');
+      saveState();$('shop').textContent=state.settings.name;closeBox();notice('Đã lưu cài đặt.',null,true);
     });
   $('content').insertAdjacentHTML('beforeend',themeRow()+'<div class="quick">'+btn('pin','Đổi PIN')+btn('hide','Khóa màn hình')+(canInstall()?btn('install','Cài app'):'')+'</div>'+sheetLink()+'<p><small>Auro POS '+VERSION+'</small></p>');
   pills();
@@ -773,9 +824,57 @@ function dropLine(owner,v,h){
     $('toast').hidden=true;if(cart!==owner||attempt||busy||!selling)return;
     const same=cart.items.find(k=>k.id===v.id&&(k.pref||'')===(v.pref||''));
     if(same)same.qty=Math.min(999,same.qty+v.qty);else cart.items.splice(i,0,v);changed();
-  }});
+  }},true);
   clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,5000);
 }
+
+/* ---------- Kéo xuống để tải lại ---------- */
+// Viền đầu trang giãn theo tay kéo. Chỉ khi trang đang ở trên cùng và không ở màn chọn món.
+const pull=document.createElement('div');pull.id='pull';pull.innerHTML='<svg width="100%" height="130" aria-hidden="true"><path/></svg><b><i></i><i></i><i></i></b>';
+let depth=0,spring=0,grip=null,pulling=false;
+function stretch(d){
+  depth=d;
+  if(d<=0){pull.remove();pull.classList.remove('load');$('page').style.transform='';return}
+  if(!pull.isConnected)document.querySelector('header').append(pull);
+  const w=innerWidth,x=.5,e=10+d*.15,m=10+d*.86;
+  pull.querySelector('path').setAttribute('d',`M0 0H${w}V10C${w*(x+.32)} ${e} ${w*(x+.14)} ${m} ${w*x} ${m}S${w*(x-.32)} ${e} 0 10Z`);
+  const b=pull.querySelector('b');b.style.opacity=Math.min(1,d/60);b.style.transform=`translateY(${Math.max(0,d*.62-8)}px)`;$('page').style.transform=`translateY(${d*.55}px)`;
+}
+function settle(to){
+  cancelAnimationFrame(spring);if(calm.matches)return stretch(to);let v=0;
+  const f=()=>{v=v*.72+(to-depth)*.16;const n=depth+v;if(Math.abs(to-n)<.5&&Math.abs(v)<.5||n<=0)return stretch(to);stretch(n);spring=requestAnimationFrame(f)};
+  spring=requestAnimationFrame(f);
+}
+function dropPull(){cancelAnimationFrame(spring);grip=null;if(depth)stretch(0)}
+// Trả về true khi mọi số liệu trên màn hình vừa được tải mới.
+async function freshen(){
+  const active=state,id=nav;
+  try{
+    if(tab===1)return await loadOrders(pageNo);
+    if(tab===3)return await ledger();
+    if(tab===4)return await drawReport();
+    if(tab===2){const m=await api('menu');if(state!==active)return;state.menu=m;saveState();if(id===nav){filters();products()}return true}
+    const r=await api('orderPage',{prior:false,q:'',day:'',page:0});if(state!==active)return;
+    cache.orders=stamp(r);notePrior(r.prior);state.today=r.today;peek='';today();return true;
+  }catch(e){if(state===active)fail(e)}
+}
+async function release(){
+  if(depth<62||pulling)return settle(pulling?54:0);
+  pulling=true;pull.classList.add('load');settle(54);
+  const active=state,id=()=>tab,was=tab,[ok]=await Promise.all([freshen(),new Promise(r=>setTimeout(r,600))]);
+  pulling=false;pull.classList.remove('load');if(depth)settle(0);
+  if(ok&&state===active&&id()===was&&!selling&&$('toast').hidden)notice('Đã có số liệu mới nhất.',null,true);
+}
+addEventListener('touchstart',e=>{
+  const t=e.touches[0];grip=e.touches.length===1&&state&&!selling&&!busy&&!pulling&&scrollY<=0&&!$('modal').open&&!$('confirm').open&&$('lock').hidden&&!e.target.closest('nav,input,select,textarea,dialog,#toast,.plot')?{x:t.clientX,y:t.clientY,on:false}:null;
+},{passive:true});
+addEventListener('touchmove',e=>{
+  if(!grip)return;const t=e.touches[0],dx=t.clientX-grip.x,dy=t.clientY-grip.y;
+  if(!grip.on){if(Math.max(Math.abs(dx),Math.abs(dy))<10)return;if(dy<=Math.abs(dx)||scrollY>0){grip=null;return}grip.on=true;cancelAnimationFrame(spring)}
+  stretch(dy>10&&scrollY<=0?110*(1-Math.exp(-(dy-10)/130)):0);
+},{passive:true});
+addEventListener('touchend',()=>{const on=grip?.on;grip=null;if(on&&depth)release()},{passive:true});
+addEventListener('touchcancel',()=>{const on=grip?.on;grip=null;if(on&&depth)settle(0)},{passive:true});
 
 /* ---------- Giao diện sáng, tối ---------- */
 const themes={auto:'Tự động',light:'Sáng',dark:'Tối'};
