@@ -686,7 +686,7 @@ function salesBars(r){
 }
 let bars=null;
 function graph(r){
-  bars=salesBars(r);if(!bars)return '';
+  bars=salesBars(r);if(!bars)return '<article class="graph"><h3>Biểu đồ</h3><small>Kỳ này chưa có đơn bán đã thanh toán.</small></article>';
   const a=bars.bars,max=Math.max(...a.map(v=>v.amount)),step=Math.ceil(a.length/7),paid=r.cash+r.bank,cash=Math.round(r.cash/paid*100),old=$('reportBody').querySelector('.graph');
   return '<article class="graph '+(old?'still':'')+'"><h3>'+bars.title+'</h3><p class="say"></p><div class="plot">'+a.map((v,i)=>'<button type="button" aria-label="'+v.full+': '+money(v.amount)+'"><i style="height:'+(v.amount>0?Math.max(2,v.amount/max*100):0)+'%;--n:'+i+'"></i></button>').join('')+'</div><div class="axis" aria-hidden="true">'+a.map((v,i)=>'<span>'+(i%step?'':v.name)+'</span>').join('')+'</div>'+
     (r.cash>=0&&r.bank>=0&&paid>0?'<div class="split" aria-hidden="true">'+(r.cash?'<i class="cash" style="flex:'+r.cash/paid+'"></i>':'')+(r.bank?'<i class="bank" style="flex:'+r.bank/paid+'"></i>':'')+'</div><div class="keys"><span class="cash">Tiền mặt '+cash+'%</span><span class="bank">Chuyển khoản '+(100-cash)+'%</span></div>':'')+'</article>';
@@ -959,6 +959,9 @@ if('serviceWorker' in navigator){
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!reloading){reloading=true;location.reload()}});
   navigator.serviceWorker.register('sw.js').then(reg=>{
     const offer=()=>{if(reg.waiting&&navigator.serviceWorker.controller)notice('Đã có bản mới.',{text:'Cập nhật',run:()=>{if(!busy)reg.waiting?.postMessage('update')}})};
+    // Lỡ thông báo thì nhắc lại: khi mở lại app, và mỗi 10 phút với máy để mở cả ngày. Không chen ngang lúc đang thu tiền.
+    const remind=()=>{if(document.hidden||busy||$('modal').open||$('confirm').open||!$('toast').hidden)return;if(reg.waiting)offer();else reg.update().catch(()=>{})};
+    document.addEventListener('visibilitychange',()=>setTimeout(remind,1500));setInterval(remind,600000);
     offer();reg.addEventListener('updatefound',()=>{const w=reg.installing;w?.addEventListener('statechange',()=>{if(w.state==='installed')offer()})});
   }).catch(()=>{});
 }
