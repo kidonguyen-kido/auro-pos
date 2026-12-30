@@ -7,7 +7,7 @@ const APP_REMOTE={
     const session=appUnlock_(pin);
     return {session,data:api(session.token,'init')};
   },
-  api:(token,action,data)=>action==='report'&&data&&data.day?dayReport_(token,data):api(token,action,data),
+  api:(token,action,data)=>action==='editEntry'?editEntry_(token,data):action==='report'&&data&&data.day?dayReport_(token,data):api(token,action,data),
   closeShift:(token,pin,expected)=>{
     const r=closeShift(token,pin,expected);
     if(r.time)props_().deleteProperty('appSessions');
@@ -49,6 +49,31 @@ function appSessionCheck_(){
     // Ghi lần dùng gần nhất, mỗi máy nhiều nhất một lần mỗi phút.
     if(Date.now()-me[1]>60000){me[1]=Date.now();appSave_(s,s.list)}
   };
+}
+// Sửa một khoản thu chi đã ghi. Mượn đường 'entry' của api để giữ nguyên các bước kiểm tra phiên, khóa ghi và ca bán hàng.
+function editEntry_(token,x){
+  entry_=editLine_;
+  return api(token,'entry',x);
+}
+// Nội dung trước khi sửa được nối vào cuối mô tả, giống cách ghi khi hủy. Ngày giờ và loại thu/chi không đổi.
+function editLine_(db,x){
+  const a=rows_(db,'Thu_chi'),i=a.findIndex(r=>r[0]===key_(x.id)),r=a[i];
+  check_(r&&!r[8]&&['INCOME','EXPENSE'].includes(r[3]),'Không sửa được khoản này.');
+  check_(r[9]==='VALID','Khoản này đã bị hủy.');
+  const text=r[5] instanceof Date?r[5].toISOString():String(r[5]),cut=text.search(/ \[Sửa \d{4}-\d\d-\d\d /),desc=cut<0?text:text.slice(0,cut);
+  const now=[r[4],desc,r[6],r[7]],next=[x.category,str_(x.note,300,true),num_(x.amount,1),x.method];
+  if(JSON.stringify(now)===JSON.stringify(next))return true;
+  check_(JSON.stringify(x.old)===JSON.stringify(now),'Khoản này vừa được sửa trên máy khác. Hãy tải lại rồi thử lại.');
+  check_((next[0]===now[0]||CATS[r[3]].includes(next[0]))&&[CASH,BANK].includes(next[3]),'Kiểm tra danh mục và phương thức.');
+  if(next[2]!==now[2]||next[3]!==now[3]){
+    // Tiền của ca đã chốt đã được đếm và lưu lại, nên không đổi số tiền hay phương thức nữa.
+    const s=sheet_(db,SHIFT_TAB),open=s.getRange(s.getLastRow(),3).getValue();
+    check_(r[10] instanceof Date&&open instanceof Date&&+r[10]>=+open,'Ca của khoản này đã chốt. Chỉ sửa được danh mục và mô tả.');
+  }
+  r[4]=next[0];r[6]=next[2];r[7]=next[3];
+  r[5]=next[1]+(cut<0?'':text.slice(cut))+' [Sửa '+stamp_(new Date())+' • trước: '+[now[2],now[3],now[0],now[1]].join(' • ')+']';
+  check_(r[5].length<20000);
+  commit_(db,[['Thu_chi',i+2,[r]]]);return true;
 }
 // Báo cáo của một ngày đã qua, chỉ đọc. Dùng lại report_ của Mã.gs, chỉ thay ngày trong lần gọi này.
 function dayReport_(token,x){

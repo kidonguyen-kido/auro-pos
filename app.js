@@ -587,8 +587,30 @@ async function changeCat(op,name,target){await api('changeCategory',{op,name,tar
 function ledger(){
   nav++;show('<h1>Thu chi</h1><div class="row">'+btn('entry','＋ Khoản thu','grow','INCOME')+btn('entry','＋ Khoản chi','primary grow','EXPENSE')+'</div><h2>Lịch sử giao dịch</h2><div id="results"></div>');
   return view('ledger',()=>api('ledger'),a=>{$('results').innerHTML=a.map(v=>`<article class="bill ${v.status==='VOID'?'void':''}">
-    ${pair('<b>'+esc(v.category)+'</b>',(v.type==='INCOME'?'+':'−')+money(v.amount),v.type==='INCOME'?'good':'bad')}<p>${esc(v.note)}</p>
-    <div class="row"><small class="grow">${vn(v.day)} · ${v.time} · ${esc(v.method)}</small>${v.status==='VOID'?'Đã hủy':v.order&&v.type==='INCOME'?'Thu thêm':v.type==='REFUND'?'Hoàn tiền':btn('void','Hủy ghi nhận','plain bad',v.id)}</div></article>`).join('')||empty('Chưa có khoản thu chi.')},'results');
+    ${pair('<b>'+esc(v.category)+'</b>',(v.type==='INCOME'?'+':'−')+money(v.amount),v.type==='INCOME'?'good':'bad')}${entryNote(v)}
+    <div class="row"><small class="grow">${vn(v.day)} · ${v.time} · ${esc(v.method)}</small>${v.status==='VOID'?'Đã hủy':v.order&&v.type==='INCOME'?'Thu thêm':v.type==='REFUND'?'Hoàn tiền':btn('editEntry','Sửa','plain',v.id)+btn('void','Hủy ghi nhận','plain bad',v.id)}</div></article>`).join('')||empty('Chưa có khoản thu chi.')},'results');
+}
+// Máy chủ nối các lần sửa vào cuối mô tả: " [Sửa ngày giờ • trước: số tiền • phương thức • danh mục • mô tả]".
+function entryParts(note){
+  const [desc,...log]=String(note).split(/ (?=\[Sửa \d{4}-\d\d-\d\d )/);
+  return {desc,log};
+}
+function entryNote(v){
+  const {desc,log}=entryParts(v.note);
+  return '<p>'+esc(desc)+'</p>'+log.map(s=>{
+    const m=s.match(/^\[Sửa (\d{4}-\d\d-\d\d) (\d\d:\d\d)\S* • trước: ([\d.]+) • ([\s\S]*?)\](?: (\[[^\d]+\d{4}-[\s\S]*\]))?$/);
+    return '<small class="was-entry">'+(m?'Đã sửa '+vn(m[1])+' '+m[2]+' · trước đó: '+money(+m[3])+' · '+esc(m[4].replace(/ • /g,' · '))+(m[5]?'<br>'+esc(m[5]):''):esc(s))+'</small>';
+  }).join('');
+}
+function editEntry(id){
+  const v=cache.ledger?.find(v=>v.id===id);if(!v)return notice('Hãy tải lại danh sách rồi thử lại.');
+  const {desc}=entryParts(v.note),open=v.day===state.today,cats=state.categories[v.type];
+  dialog(v.type==='INCOME'?'Sửa khoản thu':'Sửa khoản chi',field('date','Ngày bán hàng',v.day,'type="date" readonly')+select('cat','Danh mục',cats.includes(v.category)?cats:[v.category,...cats],v.category)+
+    amountField('amount','Số tiền (₫)',v.amount)+field('desc','Mô tả',desc,'maxlength="300" required')+select('via','Phương thức',methods,v.method)+(open?'':'<p>Ca này đã chốt và đã đếm tiền, nên chỉ sửa được danh mục và mô tả.</p>'),'Lưu thay đổi',async()=>{
+    await api('editEntry',{id,category:val('cat'),amount:number('amount'),note:val('desc'),method:val('via'),old:[v.category,desc,v.amount,v.method]});
+    delete cache.ledger;forgetReports();peek='';closeBox();ledger();notice('Đã sửa khoản này.');
+  });
+  if(!open)$('amount').disabled=$('via').disabled=true;
 }
 function entry(type){
   const id=uuid();
@@ -784,7 +806,7 @@ const actions={
     cart=blank();persist();delete cache.orders;go(1);if(o.pending)await settlement(o.pending);
   },
   orderPage:p=>{loadOrders(+p);window.scrollTo(0,0)},reopen,settlement,view:async id=>showReceipt(await api('detail',{id})),print:()=>window.print(),
-  refund:id=>reason('refund',id),void:id=>reason('void',id),
+  refund:id=>reason('refund',id),void:id=>reason('void',id),editEntry,
   cancel:async id=>{
     if(attempt?.data.id===id)return notice('Kiểm tra giao dịch đang chờ trước.');
     if(!await ask('Hủy đơn chưa thanh toán?','Hủy đơn',true))return;
