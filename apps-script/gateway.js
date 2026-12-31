@@ -55,7 +55,9 @@ function login_(db){
   p.setProperty('sessionShift',shift);
   const s=appSessions_(),list=[[hash_(token),Date.now()],...s.list].sort((a,b)=>b[1]-a[1]).slice(0,APP_DEVICES);
   appSave_(s,list);
-  return {token,day,expires:date_(day).getTime()+86400000,now:Date.now()};
+  // Ca đang mở luôn kết thúc lúc 02:00: tới giờ đó app tự về màn hình khóa, không hiện quầy đang mở nữa.
+  const end=shut?Infinity:+date_(fmt_(lastShift_(db).row[2]))+26*3600000;
+  return {token,day,expires:Math.min(date_(day).getTime()+86400000,end),now:Date.now()};
 }
 function forget_(token){const s=appSessions_(),h=hash_(token);appSave_(s,s.list.filter(v=>v[0]!==h))}
 function appSessionCheck_(){
