@@ -139,7 +139,7 @@ function viewing_(){const p=props_(),v=p.getProperty('viewShift');return !!v&&v=
 function bizDay_(){return fmt_(new Date(Date.now()-2*3600000))}
 function lastShift_(db){const s=sheet_(db,SHIFT_TAB),last=s.getLastRow();return {s,last,row:last>1?s.getRange(last,1,1,5).getValues()[0]:null}}
 // Giờ mở ngày bán hàng. Từ 02:00 tới giờ này quầy luôn đóng, dù ca trước chốt tay hay tự chốt. Hẹn giờ trong Mã.gs cũng dùng giá trị này.
-const OPEN_AT='10:00';
+const OPEN_AT='10:30';
 function early_(){const now=fmt_(new Date(),'HH:mm');return now>='02:00'&&now<OPEN_AT}
 // Mã ca đã chốt nếu lần đăng nhập này chỉ để xem. Tới giờ mở của ngày bán hàng mới thì đăng nhập mở ca.
 function closedShift_(db){
