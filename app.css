@@ -296,3 +296,6 @@ html[data-theme=dark]{--okbg:#1f3d2d;--badbg:#4d211c;--warnbg:#4a3713;--warn:#ff
 .shut .launch{grid-template-columns:1fr}.shut #today{grid-template:auto/1fr 1fr}
 @media(prefers-reduced-motion:reduce){.sign i,.bigpay,.cal{animation:none}}
 dialog:focus{outline:none}
+/* Máy đang dùng */
+.devrow{display:flex;align-items:center;gap:12px;text-align:left;margin:14px 0 4px}.devrow small,.dev small,.fixed{display:block}.dev .grow{min-width:0}.dev b{overflow-wrap:anywhere}.dev.off{opacity:.75}
+.chipsline{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.badge.warn{background:var(--warnbg,#fff0cf);color:var(--warn,#7a5200)}html[data-theme=dark] .badge.warn{background:#4a3a14;color:#ffdf9a}

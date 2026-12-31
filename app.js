@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='v1.2.1';
+const VERSION='v1.2.2';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf=new Intl.NumberFormat('vi-VN');
@@ -180,7 +180,7 @@ function start(data,cached){
   clearTimeout(expire);expire=setTimeout(checkExpiry,Math.max(0,auth.expires-Date.now()-auth.offset));
   syncPill();go(0);
   if(cached)refreshState();else warm();
-  flush();
+  flush();tell(3000);
 }
 // Mở app là thấy ngay dữ liệu đã lưu, rồi kiểm tra lại với máy chủ ở nền.
 async function refreshState(){
@@ -311,6 +311,7 @@ function synced(job,o){
   if(tab===1&&!selling&&!$('modal').open&&!busy)loadOrders();else warm();
 }
 function syncPill(){
+  tell();
   const el=$('sync'),q=queue(),bad=q.filter(j=>j.error).length,wait=q.length-bad;
   if(shut()){el.className='sync shut';el.textContent='Quầy đã đóng'+(q.length?' · '+q.length+' đơn chờ':'');return}
   el.className='sync '+(bad||tries>2&&wait?'error':wait||offline?'wait':'');
@@ -827,7 +828,7 @@ function settings(){
       state.settings=await api('settings',Object.fromEntries(['name','logo','address','phone','footer','width'].map(k=>[k,val(k)])));
       saveState();$('shop').textContent=state.settings.name;closeBox();notice('Đã lưu cài đặt.',null,true);
     });
-  $('content').insertAdjacentHTML('beforeend',themeRow()+'<div class="quick">'+btn('pin','Đổi PIN')+btn('hide','Khóa màn hình')+(canInstall()?btn('install','Cài app'):'')+'</div>'+sheetLink()+'<p><small>Auro POS '+VERSION+'</small></p>');
+  $('content').insertAdjacentHTML('beforeend','<button type="button" class="devrow full" data-act="devices"><span class="grow"><b>Máy đang dùng</b><small>Lần dùng cuối, đơn chưa gửi, phiên bản</small></span><span aria-hidden="true">›</span></button>'+themeRow()+'<div class="quick">'+btn('pin','Đổi PIN')+btn('hide','Khóa màn hình')+(canInstall()?btn('install','Cài app'):'')+'</div>'+sheetLink()+'<p><small>Auro POS '+VERSION+'</small></p>');
   if(shut()){const f=$('content').querySelector('form');f.inert=true;f.lastElementChild.remove()}
   pills();
 }
@@ -837,6 +838,39 @@ function newPin(){
     if(val('next')!==val('again'))throw Error('PIN mới chưa khớp.');
     await rpc('changePin',auth.token,val('old'),val('next'));lockLocal('Đã đổi PIN.');
   });
+}
+
+/* ---------- Máy đang dùng ---------- */
+// Mỗi máy tự báo tên, phiên bản và số đơn chưa gửi: lúc mở app, khi số đơn chờ đổi, và 5 phút một lần khi app đang mở.
+let mine=load('device'),told='',toldAt=0,tellTimer=0,tellAt=0,devs=[];
+const kind=()=>/iPhone/.test(navigator.userAgent)?'iPhone':/iPad/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1?'iPad':/Android/.test(navigator.userAgent)?'Android':'Máy tính';
+if(!mine||!mine.id){mine={id:uuid(),name:kind()};store('device',mine)}
+async function beat(){
+  if(!auth||!state||document.hidden||!navigator.onLine)return;
+  const q=queue(),token=auth.token,info={id:mine.id,n:mine.name,v:VERSION,q:q.length,b:q.filter(j=>j.error).length},key=token+JSON.stringify(info);
+  if(key===told&&Date.now()-toldAt<280000)return;
+  told=key;toldAt=Date.now();
+  // Máy này bị đăng xuất từ máy khác thì về màn hình PIN. Đơn chưa gửi vẫn nằm trên máy.
+  try{await rpc('beat',token,info)}catch(e){told='';if(auth?.token===token&&expired(e)){if(busy)tell(2000);else fail(e)}}
+}
+// Bán hàng liên tục thì đơn chờ đổi liên tục, nên gom lại 20 giây mới báo một lần.
+function tell(wait=20000){const at=Date.now()+wait;if(tellTimer&&tellAt<=at)return;clearTimeout(tellTimer);tellAt=at;tellTimer=setTimeout(()=>{tellTimer=0;beat()},wait)}
+setInterval(beat,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)tell(1500)});
+async function devices(){
+  told='';await beat();if(!auth)return;
+  const [r,sw]=await Promise.all([rpc('devices',auth.token),fetch('sw.js',{cache:'no-store'}).then(v=>v.text()).catch(()=>'')]);
+  const last='v'+(/-(\d+\.\d+\.\d+)-/.exec(sw)||['',VERSION.slice(1)])[1],on=r.list.filter(v=>v.on),off=r.list.filter(v=>!v.on).slice(0,10);devs=r.list;
+  const ago=t=>{const m=Math.max(0,Math.floor((r.now-t)/60000));return m<2?'vừa xong':m<60?m+' phút trước':m<1440?Math.floor(m/60)+' giờ trước':Math.floor(m/1440)+' ngày trước'};
+  const card=v=>'<article class="dev '+(v.on?'':'off')+'"><div class="row"><div class="grow"><b>'+esc(v.name||'Máy chưa cập nhật app')+'</b><small>'+(v.at?ago(v.at):'')+(v.v?' · '+esc(v.v):'')+'</small></div>'+(v.me?btn('nameDevice','Đổi tên','plain'):v.on?btn('kick','Đăng xuất','plain bad',v.id):'')+'</div>'+
+    (v.me||v.q||v.v!==last?'<div class="chipsline">'+(v.me?'<span class="badge good">Máy này</span>':'')+(v.q?'<span class="badge bad">'+v.q+' đơn chưa gửi'+'</span>':'')+(v.bad?'<span class="badge bad">'+v.bad+' đơn cần kiểm tra'+'</span>':'')+(v.v!==last?'<span class="badge warn">Chưa cập nhật</span>':'')+'</div>':'')+'</article>';
+  dialog('Máy đang dùng','<p class="muted">'+'Tối đa '+r.max+' máy cùng lúc. Đang đăng nhập: '+on.length+'.'+'</p>'+on.map(card).join('')+(off.length?'<h3>Đã đăng xuất trong 7 ngày qua</h3>'+off.map(card).join(''):'')+'<small>Máy không mở app thì số ở đây là lần cuối máy đó báo về.</small>');
+}
+async function kick(id){
+  const v=devs.find(v=>v.id===id);if(!v||!await ask('Đăng xuất '+(v.name||'máy này')+'?\nMáy đó sẽ phải nhập lại PIN.'+(v.q?' '+v.q+' đơn chưa gửi vẫn nằm trên máy đó và được gửi sau khi đăng nhập lại.':v.v?'':' Nếu máy đó còn đơn chưa gửi, đơn vẫn nằm trên máy.'),'Đăng xuất',true))return;
+  await rpc('kick',auth.token,id);await devices();notice('Đã đăng xuất.',null,true);
+}
+function nameDevice(){
+  dialog('Tên máy',field('devName','Tên máy',mine.name,'maxlength="24" required placeholder="Ví dụ: iPad quầy"'),'Lưu tên',async()=>{mine.name=val('devName')||kind();store('device',mine);await devices()});
 }
 
 /* ---------- Đơn đang làm ---------- */
@@ -1103,7 +1137,7 @@ const actions={
     if(cart.items.length&&!await ask('Thay giỏ hiện tại bằng đơn này?','Thay giỏ'))return;
     const {id,items,type,discount,table,note}=j.data;cart={id,items,type,discount,table,note};persist();patchJob(key,null);syncPill();go(0,true);
   },
-  peek:showSales,madeIt:id=>markJob(id,true),remake:id=>markJob(id,false),theme:setTheme,install:installApp
+  peek:showSales,madeIt:id=>markJob(id,true),remake:id=>markJob(id,false),theme:setTheme,install:installApp,devices,kick,nameDevice
 };
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled)run(()=>shut()&&LOCKED.has(b.dataset.act)?notice(shutText()):actions[b.dataset.act](b.dataset.val),b)});
 document.addEventListener('keydown',e=>{if(!$('lock').hidden&&!$('modal').open&&!busy){if(/^\d$/.test(e.key))run(()=>press(e.key));else if(e.key==='Backspace')press('del')}});
