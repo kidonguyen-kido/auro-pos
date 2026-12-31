@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='v1.2.0';
+const VERSION='v1.2.1';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf=new Intl.NumberFormat('vi-VN');
@@ -200,50 +200,27 @@ async function warm(){
   catch(e){if(state===active&&expired(e))fail(e)}
 }
 function checkExpiry(){if(auth&&Date.now()+auth.offset>=auth.expires){if(busy)expire=setTimeout(checkExpiry,250);else lockLocal('Đã sang ngày mới. Vui lòng nhập lại PIN.')}}
-/* Chốt ca: rà soát, đếm tiền, nhập PIN rồi ra phiếu. */
+/* Chốt ca: rà soát, nhập PIN rồi ra phiếu. */
 let cl=null;
 async function closing(){
   if(queue().length){await flush();if(queue().length)throw Error('Còn '+queue().length+' đơn chưa lưu lên máy chủ. Xử lý xong rồi mới chốt ca.')}
   if(attempt)throw Error('Có giao dịch chưa rõ kết quả trong giỏ. Kiểm tra trước khi chốt ca.');
-  cl={p:await api('closeInfo'),cash:'',bank:'',open:['',''],why:''};closeCheck();
+  cl={p:await api('closeInfo')};closeCheck();
 }
-const steps=i=>'<div class="steps" role="img" aria-label="Bước '+i+'/3">'+[1,2,3].map(k=>'<i class="'+(k<=i?'on':'')+'"></i>').join('')+'</div>';
+const steps=i=>'<div class="steps" role="img" aria-label="Bước '+i+'/2">'+[1,2].map(k=>'<i class="'+(k<=i?'on':'')+'"></i>').join('')+'</div>';
 const billCount=n=>n+' bill';
 function closeCheck(changed){
   const r=cl.p.review,sum=(a,f)=>php(a.reduce((s,o)=>s+f(o),0));
   const list=(title,a,f,tone)=>'<article class="chk"><div class="row"><b class="grow">'+title+'</b><span class="badge '+(a.length?tone:'good')+'">'+(a.length?billCount(a.length)+' · '+money(sum(a,f)):'Không có')+'</span></div>'+
     a.slice(0,8).map(o=>'<div class="pair"><span>#'+esc(o.no)+(o.customer?' · '+esc(o.customer):'')+'<small>'+esc(o.time.slice(0,5))+'</small></span><b>'+money(f(o))+'</b></div>').join('')+(a.length>8?'<small>Và '+billCount(a.length-8)+' nữa</small>':'')+'</article>';
   dialog('Rà soát trước khi chốt',steps(1)+(changed?'<p class="bad">Số liệu vừa thay đổi. Vui lòng xem lại.</p>':'')+list('Chưa thu tiền',r.unpaid,o=>o.total,'bad')+list('Đã hoàn tiền',r.refunded,o=>o.total,'')+list('Giảm giá từ 20%',r.cut,o=>o.discount,'')+
-    (r.prior.count?'<small>Ngày trước còn '+billCount(r.prior.count)+' chưa thu · '+money(r.prior.amount)+'</small>':'')+'<div class="row">'+(r.unpaid.length?btn('goUnpaid','Đi thu tiền','grow'):'')+btn('closeCount','Tiếp tục','primary grow')+'</div>');
-}
-function closeCount(){
-  const b=cl.p.balances,net=k=>pair('Thu chi trong ca',(b[4+k]>0?'+':'')+money(b[4+k]));
-  const part=(k,title,input)=>'<article><h3>'+title+'</h3>'+(b[k]===null?maybe(amountField('open'+k,'Đầu ngày, chưa nhập trong Báo cáo (₫)',cl.open[k])):pair('Đầu ngày',money(b[k])))+net(k)+'<div id="need'+k+'"></div>'+input+'<div id="gap'+k+'" aria-live="polite"></div></article>';
-  const maybe=h=>h.replace(' required','');
-  dialog('Đếm tiền cuối ngày',steps(2)+part(0,'Tiền mặt trong két',amountField('counted','Tiền mặt đếm được (₫)',cl.cash))+'<div id="gapWhy" hidden>'+field('why','Lý do lệch',cl.why,'maxlength="150" placeholder="Ví dụ: thối nhầm cho khách"')+'</div>'+
-    part(1,'Tài khoản ngân hàng',maybe(amountField('counted1','Số dư cuối ngày (₫), không bắt buộc',cl.bank))),'Tiếp tục',()=>{
-    paint();closePin();
-  });
-  const read=id=>val(id)===''?null:number(id);
-  function paint(){
-    cl.cash=val('counted');cl.bank=val('counted1');cl.why=val('why');cl.gap=0;
-    for(const k of [0,1]){
-      if($('open'+k))cl.open[k]=val('open'+k);
-      const o=$('open'+k)?read('open'+k):b[k],v=read(k?'counted1':'counted'),need=o===null||isNaN(o)?null:php(o+b[4+k]),d=need===null||v===null||isNaN(v)?null:php(v-need);
-      $('need'+k).innerHTML=pair('Phải có',need===null?'—':money(need),'total');
-      $('gap'+k).innerHTML=d===null?'':'<div class="gap '+(d?d<0?'less':'more':'same')+'"><span>'+(d?d<0?'Thiếu':'Thừa':'Đủ tiền')+'</span><strong>'+(d?money(Math.abs(d)):'Khớp')+'</strong></div>';
-      if(!k)cl.gap=d||0;
-    }
-    $('gapWhy').hidden=!cl.gap;$('why').required=!!cl.gap;
-  }
-  $('content').querySelector('form').oninput=paint;paint();$('counted').focus({preventScroll:true});
+    (r.prior.count?'<small>Ngày trước còn '+billCount(r.prior.count)+' chưa thu · '+money(r.prior.amount)+'</small>':'')+'<div class="row">'+(r.unpaid.length?btn('goUnpaid','Đi thu tiền','grow'):'')+btn('closePin','Tiếp tục','primary grow')+'</div>');
 }
 function closePin(){
-  const p=cl.p,b=p.balances,[,,,refund,expense,cashNet,bankNet]=p.totals,amount=v=>v===''?null:Number(v);
-  dialog('Chốt ca',steps(3)+'<small>'+esc(p.period)+'</small><article>'+pair('Số bill đã thu',String(p.dayCount))+pair('Tổng doanh thu',money(php(p.posRevenue+p.dayOutside)),'total')+pair('Hoàn tiền',money(refund))+pair('Khoản chi',money(expense))+pair('Tiền mặt ròng',money(cashNet))+pair('Chuyển khoản ròng',money(bankNet))+pair('Còn chưa thu',money(p.totals[8]))+
-    pair('Tiền mặt đếm được',money(cl.cash),'total')+(cl.gap?pair('Lệch',(cl.gap>0?'+':'−')+money(Math.abs(cl.gap)),'bad')+'<small>'+esc(cl.why)+'</small>':'')+'</article>'+btn('closeCount','‹ Đếm lại','plain')+pinField('shiftPin','Nhập PIN để chốt ca và khóa quầy'),'Chốt ca và khóa',async()=>{
+  const p=cl.p,[,,,refund,expense,cashNet,bankNet]=p.totals;
+  dialog('Chốt ca',steps(2)+'<small>'+esc(p.period)+'</small><article>'+pair('Số bill đã thu',String(p.dayCount))+pair('Tổng doanh thu',money(php(p.posRevenue+p.dayOutside)),'total')+pair('Hoàn tiền',money(refund))+pair('Khoản chi',money(expense))+pair('Tiền mặt ròng',money(cashNet))+pair('Chuyển khoản ròng',money(bankNet))+pair('Còn chưa thu',money(p.totals[8]))+'</article>'+btn('closing','‹ Xem lại','plain')+pinField('shiftPin','Nhập PIN để chốt ca và khóa quầy'),'Chốt ca và khóa',async()=>{
     const code=val('shiftPin');$('shiftPin').value='';
-    const r=await rpc('closeShift',auth.token,code,p.totals,{cash:amount(cl.cash),bank:amount(cl.bank),openCash:b[0]===null?amount(cl.open[0]):null,openBank:b[1]===null?amount(cl.open[1]):null,why:cl.gap?cl.why:''});
+    const r=await rpc('closeShift',auth.token,code,p.totals);
     if(r.changed){cl.p=r.changed;return closeCheck(true)}
     // Khóa quầy trước rồi mới hiện phiếu, để phiếu còn mở thì cũng không ai bán thêm được.
     const shop=state.settings.name;lockLocal('Đã chốt ca lúc '+r.time+' · '+billCount(r.count));
@@ -259,7 +236,7 @@ function showSlips(r,shop=state.settings.name,fresh=false){
   const paper=r.slips.map(v=>slipPaper(v,shop)).join('');
   dialog('Phiếu chốt ca',(fresh?'<div class="done"><svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="25"/><path d="M15 27l8 8 15-17"/></svg><b>Đã chốt ca và lưu phiếu</b></div>':
     '<div class="row daypick"><button type="button" data-act="slip" data-val="'+r.prev+'" aria-label="Phiếu trước" '+(r.prev?'':'disabled')+'>‹</button><b class="grow">'+(r.day?vn(r.day):'')+'</b><button type="button" data-act="slip" data-val="'+r.next+'" aria-label="Phiếu sau" '+(r.next?'':'disabled')+'>›</button></div>')+
-    (r.slips.some(v=>v.auto)?'<p class="muted">Ca này tự chốt lúc 02:00, chưa đếm tiền.</p>':r.slips.some(v=>v.made)?'<p class="muted">Ca này chốt trước khi app có phiếu, nên phiếu được lập lại từ số liệu trong Google Sheets.</p>':'')+
+    (r.slips.some(v=>v.auto)?'<p class="muted">Ca này tự chốt lúc 02:00.</p>':r.slips.some(v=>v.made)?'<p class="muted">Ca này chốt trước khi app có phiếu, nên phiếu được lập lại từ số liệu trong Google Sheets.</p>':'')+
     (paper||empty('Chưa có phiếu chốt ca cho ngày này.'))+'<div class="row">'+btn('close','Xong','grow')+(paper?btn('print','In phiếu','primary grow'):'')+'</div>');
   $('printer').innerHTML=paper;
 }
@@ -267,7 +244,7 @@ function showSlips(r,shop=state.settings.name,fresh=false){
 /* ---------- Quầy đã đóng ---------- */
 // Chốt ca xong, đăng nhập lại trong cùng ngày bán hàng chỉ để xem. Máy chủ cũng chặn mọi thao tác ghi, ở đây chỉ ẩn nút cho gọn.
 const shut=()=>!!state?.closed,shutText='Quầy đã đóng, chỉ xem được. Bấm Mở lại ca ở màn hình Bán hàng để ghi tiếp.';
-const LOCKED=new Set(['newOrder','resume','reopen','checkout','pay','save','retry','propose','settlement','cancel','deleteInvoice','refund','entry','quickEntry','editEntry','void','edit','manageCats','enterBalance','sendNow','dropJob','fixJob','madeIt','remake']);
+const LOCKED=new Set(['newOrder','resume','reopen','checkout','pay','save','retry','propose','settlement','cancel','deleteInvoice','refund','entry','quickEntry','editEntry','void','edit','manageCats','sendNow','dropJob','fixJob','madeIt','remake']);
 let shutAt=0;
 function paintShut(){
   document.documentElement.classList.toggle('shut',shut());shutAt=Date.now();
@@ -288,7 +265,7 @@ async function openAgain(code){
 const pinField=(id,label)=>field(id,label,'','type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required');
 function startShift(){
   if(!state.closed.same)return openAgain('');
-  dialog('Mở lại ca','<p>Bán tiếp ca của ngày '+vn(state.closed.day)+', không tạo ca mới. Tiền cuối ngày sẽ được đếm lại khi chốt. Lần chốt lúc '+state.closed.time+' vẫn được ghi trên phiếu.</p>'+pinField('againPin','Nhập PIN'),'Mở lại ca',()=>{
+  dialog('Mở lại ca','<p>Bán tiếp ca của ngày '+vn(state.closed.day)+', không tạo ca mới. Lần chốt lúc '+state.closed.time+' vẫn được ghi trên phiếu.</p>'+pinField('againPin','Nhập PIN'),'Mở lại ca',()=>{
     const code=val('againPin');$('againPin').value='';return openAgain(code);
   });$('againPin').focus();
 }
@@ -736,7 +713,7 @@ function editEntry(id){
   const v=cache.ledger?.find(v=>v.id===id);if(!v)return notice('Hãy tải lại danh sách rồi thử lại.');
   const {desc,log}=entryParts(v.note),open=v.day===state.today,cats=state.categories[v.type];
   dialog(v.type==='INCOME'?'Sửa khoản thu':'Sửa khoản chi',field('date','Ngày bán hàng',v.day,'type="date" readonly')+select('cat','Danh mục',cats.includes(v.category)?cats:[v.category,...cats],v.category)+
-    amountField('amount','Số tiền (₫)',v.amount)+field('desc','Mô tả',desc,'maxlength="300" required')+select('via','Phương thức',methods,v.method)+(open?'':'<p>Ca này đã chốt và đã đếm tiền, nên chỉ sửa được danh mục và mô tả.</p>')+(log.length?entryNote(v).replace(/^<p>[^]*?<\/p>/,''):''),'Lưu thay đổi',async()=>{
+    amountField('amount','Số tiền (₫)',v.amount)+field('desc','Mô tả',desc,'maxlength="300" required')+select('via','Phương thức',methods,v.method)+(open?'':'<p>Ca này đã chốt nên chỉ sửa được danh mục và mô tả.</p>')+(log.length?entryNote(v).replace(/^<p>[^]*?<\/p>/,''):''),'Lưu thay đổi',async()=>{
     await api('editEntry',{id,category:val('cat'),amount:number('amount'),note:val('desc'),method:val('via'),old:[v.category,desc,v.amount,v.method]});
     delete cache.ledger;forgetReports();peek='';closeBox();ledger();notice('Đã sửa khoản này.',null,true);
   });
@@ -769,7 +746,7 @@ function openDay(d){
 }
 function drawReport(){
   nav++;
-  if(!$('reportBody')){calOpen=false;show('<h1>Báo cáo</h1><div class="segment" id="periods"></div><div id="dayPick"></div><div id="cashTools"></div><div id="reportBody"></div>')}
+  if(!$('reportBody')){show('<h1>Báo cáo</h1><div class="segment" id="periods"></div><div id="dayPick"></div><div id="cashTools"></div><div id="reportBody"></div>')}
   $('periods').innerHTML=Object.entries(periods).map(([k,v])=>btn('period',v,period===k?'active':'',k)).join('');
   pills();dayPicker();cashTools();
   report=null;const key=period,day=key==='day'?reportDay:'';
@@ -781,33 +758,12 @@ async function pastReport(day){
   return {...r,past:true};
 }
 const loadReport=(key,day)=>day?pastReport(day):api('report',{period:key});
-/* ---------- Phiếu chốt và lịch lệch tiền trong báo cáo ---------- */
-let calOpen=false,calMonth='',calPick='';
+/* ---------- Phiếu chốt trong báo cáo ---------- */
 function cashTools(){
-  const box=$('cashTools');if(period!=='day'&&period!=='month'){box.innerHTML='';calOpen=false;return}
-  if(!box.firstChild)box.innerHTML='<div class="row cashrow">'+btn('slip',icon(1)+'Phiếu chốt ca','grow')+'<button type="button" class="grow" data-act="cal" aria-controls="cal">'+icon(10)+'<span>Lịch lệch tiền</span></button></div><article class="cal" id="cal" hidden></article>';
-  box.querySelector('[data-act=slip]').dataset.val=reportDay;box.querySelector('[data-act=cal]').setAttribute('aria-expanded',calOpen);box.querySelector('[data-act=cal]').classList.toggle('active',calOpen);
+  $('cashTools').innerHTML=period==='day'||period==='month'?'<div class="row cashrow">'+btn('slip',icon(1)+'Phiếu chốt ca','grow',reportDay)+'</div>':'';
 }
-function toggleCal(){
-  const box=$('cal');calOpen=!calOpen;cashTools();
-  if(!calOpen){const done=()=>{if(!calOpen)box.hidden=true};if(calm.matches)return done();box.animate([{height:box.offsetHeight+'px',opacity:1},{height:0,opacity:0,paddingTop:0,paddingBottom:0,marginBottom:0}],{duration:220,easing:'ease-in'}).onfinish=done;return}
-  calMonth=(reportDay||state.today).slice(0,7);calPick='';box.hidden=false;drawCal();
-}
-// Số tiền viết gọn cho vừa ô lịch và nút ghi nhanh. Số đầy đủ nằm ở dòng chi tiết.
+// Số tiền viết gọn cho nút ghi nhanh.
 const tag=v=>v>=1e6?(v/1e6).toLocaleString('vi-VN',{maximumFractionDigits:1})+'tr':(v/1000).toLocaleString('vi-VN',{maximumFractionDigits:1})+'k';
-const signed=(v,f)=>(v<0?'−':v>0?'+':'')+f(Math.abs(v));
-async function drawCal(){
-  const m=calMonth,key='report.gaps.'+m,box=$('cal');if(!cache[key])box.innerHTML='<div class="sk"><i></i><i></i><i></i><i></i></div>';
-  let days;try{days=cache[key]||(cache[key]=await api('gaps',{month:m}))}catch(e){if(expired(e))return fail(e);if(box.isConnected)box.innerHTML='<p class="bad">'+esc(plain(e))+'</p>';return}
-  if(!box.isConnected||m!==calMonth||!calOpen)return;
-  const [y,mo]=m.split('-').map(Number),n=new Date(Date.UTC(y,mo,0)).getUTCDate(),lead=(new Date(Date.UTC(y,mo-1,1)).getUTCDay()+6)%7,all=Object.values(days).filter(v=>v.gap!==null),less=all.filter(v=>v.gap<0),more=all.filter(v=>v.gap>0),sum=a=>php(a.reduce((s,v)=>s+v.gap,0));
-  const move=(d,t,x)=>'<button type="button" data-act="calMove" data-val="'+d+'" aria-label="'+t+'" '+(x?'disabled':'')+'>'+(d<0?'‹':'›')+'</button>',v=days[calPick];
-  box.innerHTML='<div class="row"><h3 class="grow">Tiền mặt '+pad(mo)+'/'+y+'</h3>'+move(-1,'Tháng trước')+move(1,'Tháng sau',m>=state.today.slice(0,7))+'</div>'+
-    '<div class="calsum"><span class="same">Khớp '+(all.length-less.length-more.length)+'</span><span class="less">Thiếu '+less.length+(less.length?' · '+signed(sum(less),tag):'')+'</span><span class="more">Thừa '+more.length+(more.length?' · '+signed(sum(more),tag):'')+'</span></div>'+
-    '<div class="days">'+['T2','T3','T4','T5','T6','T7','CN'].map(d=>'<small>'+d+'</small>').join('')+'<i></i>'.repeat(lead)+Array.from({length:n},(_,i)=>{
-      const d=m+'-'+pad(i+1),v=days[d],g=v?.gap;return '<button type="button" data-act="calDay" data-val="'+d+'" class="'+(!v||g===null?'none':g<0?'less':g>0?'more':'same')+(d===calPick?' active':'')+'" '+(v?'':'disabled')+'><b>'+(i+1)+'</b><span>'+(!v?'':g===null?'?':g?signed(g,tag):'✓')+'</span></button>'}).join('')+'</div>'+
-    '<div class="calsay">'+(v?'<b>'+vn(calPick)+'</b>'+(v.counted===null?'':pair('Đếm được',money(v.counted)))+(v.need===null?'<small>Ngày này chưa nhập tiền đầu ngày nên không so sánh được.</small>':pair('Phải có',money(v.need)))+(v.gap===null?'':pair('Lệch tiền mặt',v.gap?signed(v.gap,money):'Khớp',v.gap?'bad':'good'))+(v.bank?pair('Lệch chuyển khoản',signed(v.bank,money),'bad'):'')+(v.why?'<p>'+esc(v.why)+'</p>':'')+'<div class="row">'+btn('slip','Xem phiếu','grow',calPick)+btn('reportDay','Báo cáo ngày','grow',calPick)+'</div>':'<small>Chạm vào một ngày để xem chi tiết.</small>')+'</div>';
-}
 /* ---------- Biểu đồ trong báo cáo ---------- */
 // Tính từ các dòng bán hàng có sẵn trong báo cáo, tổng các cột bằng doanh số POS gốc. Không gọi thêm máy chủ.
 const pad=n=>String(n).padStart(2,'0'),graphText={hour:h=>h+'h',span:h=>h+'h–'+(h+1)%24+'h',mo:i=>'T'+(i+1),month:i=>'Tháng '+(i+1)};
@@ -847,28 +803,8 @@ function reportHTML(r){
     [['Tổng thu',money(r.income)],['Tổng chi',money(r.expense)],['Chênh lệch thu chi',money(r.net)],['Số bill đã bán',r.count],['Chưa thanh toán trong kỳ',money(r.unpaid)],['Tổng còn phải thu',money(r.allUnpaid)]].map(([a,b])=>'<article><small>'+a+'</small><strong>'+b+'</strong></article>').join('')+
     '</div>'+graph(r)+'<article>'+[['Tổng thu',r.income],['Tổng chi',r.expense]].map(([a,b],i)=>pair(a,money(b))+'<div class="meter"><i style="width:'+Math.abs(b)/max*100+'%;background:'+(i||b<0?'#c98350':'var(--red)')+'"></i></div>').join('')+
     '</article><article>'+[['Doanh số POS gốc',r.gross],['Thu thêm trên bill',r.extra],['Doanh thu ngoài POS',r.outside],['Thu khác',r.other-r.extra-r.outside],['Hoàn tiền',r.refund],['Bán tiền mặt',r.cash],['Bán chuyển khoản',r.bank]].map(([a,b])=>pair(a,money(b))).join('')+
-    '</article>'+balancePanel(r)+'<div class="row">'+sheetLink()+btn('csv','Xuất CSV','primary grow')+'</div>';
+    '</article><div class="row">'+sheetLink()+btn('csv','Xuất CSV','primary grow')+'</div>';
   watchGraph();
-}
-// Báo cáo chỉ nhập tiền đầu ngày. Tiền cuối ngày được điền lúc chốt ca.
-function balancePanel(r){
-  const head='<h2>Đối chiếu số dư</h2>';
-  if(period!=='day')return '';
-  if(r.past&&(!r.balances||r.balances.every(v=>v===null)))return head+'<article><small>Ngày này không có số dư đã lưu.</small></article>';
-  if(!r.balances)return '';
-  const a=r.balances,show=v=>v===null?'—':money(v),live=!r.past&&!shut();
-  return head+(live?'<small>Nhập tiền đầu ngày ở đây, mỗi ô lưu một lần. Tiền cuối ngày được điền khi chốt ca.</small>':'')+methods.map((name,k)=>
-    '<article><h3>'+name+'</h3>'+(a[k]===null&&live?'<div class="row"><span class="grow">Đầu ngày</span>'+btn('enterBalance','Nhập số dư','',k)+'</div>':pair('Đầu ngày',show(a[k])))+pair('Thu − chi trong ca',show(a[k+4]))+pair('Cuối ngày dự kiến',show(a[k+6]))+
-      pair('Cuối ngày thực tế',a[k+2]===null&&live?'<small>Điền lúc chốt ca</small>':show(a[k+2]))+pair('Chênh lệch',a[k+8]?signed(a[k+8],money):a[k+8]===0?'Khớp':'—',a[k+8]?'bad':'')+'</article>').join('');
-}
-function enterBalance(v){
-  const index=Number(v),day=report.label,label=['Tiền mặt đầu ngày','Chuyển khoản đầu ngày'][index];
-  dialog(label,amountField('saldo','Số dư (₫) · '+vn(day))+'<p>Sau khi lưu bạn sẽ không thể sửa ô này.</p>','Kiểm tra và lưu',async()=>{
-    const amount=number('saldo');
-    if(!Number.isSafeInteger(amount)||amount<0||amount>=1e12)throw Error('Nhập số nguyên từ 0 đến 999.999.999.999 ₫.');
-    if(!await ask(label+' · '+vn(day)+'\n'+money(amount)+'\nLưu một lần và khóa ô này?','Lưu'))return;
-    await api('balance',{day,index,amount});forgetReports();closeBox();drawReport();
-  });
 }
 async function csv(){
   if(!report)throw Error('Chờ báo cáo tải xong.');
@@ -1148,12 +1084,12 @@ const actions={
   },
   edit,manageCats,newCat:()=>catForm(''),renameCat:catForm,
   removeCat:async name=>{const n=state.menu.filter(v=>v.category===name).length;if(await ask('Xóa danh mục '+name+' và '+n+' món khỏi menu?','Xóa',true))await changeCat('remove',name,'')},
-  startShift,closeCount,goUnpaid:()=>{closeBox();nextFilter='UNPAID';go(1)},
-  slip:async day=>showSlips(await api('slip',day?{day}:{})),cal:toggleCal,calMove:v=>{const [y,m]=calMonth.split('-').map(Number);calMonth=new Date(Date.UTC(y,m-1+Number(v),1)).toISOString().slice(0,7);calPick='';drawCal()},calDay:d=>{calPick=calPick===d?'':d;drawCal()},
+  startShift,closePin,goUnpaid:()=>{closeBox();nextFilter='UNPAID';go(1)},
+  slip:async day=>showSlips(await api('slip',day?{day}:{})),
   seeBill:()=>showReceipt(big),nextOrder:()=>{closeBox();if(!selling)go(0,true)},
   billFilter:v=>{billFilter=v;for(const b of $('billFilter').children)b.classList.toggle('active',b.dataset.val===v);loadOrders()},
   moreDays:()=>{ledgerDays+=14;ledger()},quickEntry:i=>{const v=repeats(cache.ledger||[])[i];if(v){entry('EXPENSE',v);$('amount').select()}},
-  entry,period:v=>{period=v;drawReport()},reportDay:v=>openDay(v||state.today),enterBalance,csv,
+  entry,period:v=>{period=v;drawReport()},reportDay:v=>openDay(v||state.today),csv,
   showQueue,sendNow:async()=>{tries=0;await flush();if(state)showQueue()},
   dropJob:async key=>{const j=jobOf(key);if(j&&await ask((j.action==='pay'?'Đơn này đã thu tiền khách. ':'')+'Bỏ hẳn đơn '+money(j.data.total)+'?','Bỏ đơn',true)){patchJob(key,null);syncPill();showQueue()}},
   fixJob:async key=>{

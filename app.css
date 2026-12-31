@@ -295,3 +295,4 @@ html[data-theme=dark]{--okbg:#1f3d2d;--badbg:#4d211c;--warnbg:#4a3713;--warn:#ff
 .shut :is([data-act=entry],[data-act=quickEntry],[data-act=editEntry],[data-act=edit],[data-act=manageCats],[data-act=deleteInvoice],[data-act=cancel],[data-act=reopen],[data-act=refund],[data-act=settlement],[data-act=dropJob],[data-act=fixJob]),.shut #quick{display:none}
 .shut .launch{grid-template-columns:1fr}.shut #today{grid-template:auto/1fr 1fr}
 @media(prefers-reduced-motion:reduce){.sign i,.bigpay,.cal{animation:none}}
+dialog:focus{outline:none}

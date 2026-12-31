@@ -1,13 +1,12 @@
 // ===== AURO app v1.0.5: cổng cho app cài trên điện thoại, iPad. =====
-// Tệp riêng (app-gateway.gs) trong script đang bán hàng. Mã.gs giữ nguyên, không sửa.
+// Tệp riêng (app-gateway.gs) trong script đang bán hàng.
 // Tối đa APP_DEVICES máy đăng nhập cùng lúc. Máy tiếp theo vẫn vào được, máy lâu không dùng nhất phải nhập lại PIN.
 const APP_DEVICES=5;
 const G={open:'Đang mở',auto:'Đã chốt tự động',closed:'Đã chốt',orders:'Don_hang',items:'Chi_tiet_don',daily:'Bao_cao_ngay',customer:false,color:'#99292c',
   slip:'Phiếu chốt ca',slipNote:'App tự ghi lúc chốt ca và đọc lại để hiện phiếu. Không sửa bằng tay.',
-  viewOnly:'Quầy đã đóng, chỉ xem được. Muốn bán tiếp, hãy cập nhật app rồi bấm Mở lại ca.',newShift:'SESSION: Ca đã thay đổi. Vui lòng nhập PIN để vào lại.',badCount:'Kiểm tra số tiền cuối ngày.',needWhy:'Tiền mặt đang lệch. Hãy ghi lý do.',
+  viewOnly:'Quầy đã đóng, chỉ xem được. Muốn bán tiếp, hãy cập nhật app rồi bấm Mở lại ca.',newShift:'SESSION: Ca đã thay đổi. Vui lòng nhập PIN để vào lại.',
   money:n=>(n<0?'−':'')+String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+$)/g,'.')+' ₫',
-  t:{day:'Ngày bán hàng',open:'Mở ca',close:'Chốt ca',again:'Đã mở lại',before:'Lần chốt trước',count:'Số bill đã thu',gross:'Doanh số đơn',pos:'Doanh thu POS',outside:'Doanh thu ngoài POS',sales:'Tổng doanh thu',income:'Thu khác',refund:'Hoàn tiền',expense:'Khoản chi',netCash:'Tiền mặt ròng',netBank:'Chuyển khoản ròng',unpaid:'Còn chưa thu',
-    openCash:'Tiền mặt đầu ngày',expCash:'Tiền mặt phải có',cash:'Tiền mặt đếm được',gapCash:'Lệch tiền mặt',why:'Lý do lệch',openBank:'Chuyển khoản đầu ngày',expBank:'Chuyển khoản phải có',bank:'Chuyển khoản cuối ngày',gapBank:'Lệch chuyển khoản',same:'Khớp'}};
+  t:{day:'Ngày bán hàng',open:'Mở ca',close:'Chốt ca',again:'Đã mở lại',before:'Lần chốt trước',count:'Số bill đã thu',gross:'Doanh số đơn',pos:'Doanh thu POS',outside:'Doanh thu ngoài POS',sales:'Tổng doanh thu',income:'Thu khác',refund:'Hoàn tiền',expense:'Khoản chi',netCash:'Tiền mặt ròng',netBank:'Chuyển khoản ròng',unpaid:'Còn chưa thu'}};
 const APP_REMOTE={
   openCounter:pin=>{
     const session=appUnlock_(pin);
@@ -19,7 +18,8 @@ const APP_REMOTE={
     if(action==='report'&&data&&data.day)return dayReport_(token,data);
     if(action==='orderPage'&&data&&(data.f||data.q))return findOrders_(token,data);
     if(action==='slip')return through_(token,db=>slip_(db,data||{}));
-    if(action==='gaps')return through_(token,db=>gaps_(db,data||{}));
+    // Bản app cũ còn hỏi lịch lệch tiền. AURO không đếm tiền nữa nên luôn trống.
+    if(action==='gaps'){session_(token);return {}}
     if(action==='closeInfo')return closeInfo_(token);
     if(action==='making')return making_(token);
     if(action==='made')return made_(token,data);
@@ -28,7 +28,7 @@ const APP_REMOTE={
     try{return api(token,action,data)}finally{pulse_()}
   },
   pulse:rev=>typeof rev==='string'&&CacheService.getScriptCache().get('pulse')===rev,
-  closeShift:(token,pin,expected,count)=>closeCounter_(token,pin,expected,count),
+  closeShift:(token,pin,expected)=>closeCounter_(token,pin,expected),
   startShift:(token,pin)=>startShift_(token,pin),
   changePin:(token,oldPin,newPin)=>changePin(token,oldPin,newPin),
   logout:token=>locked_(()=>{session_(token);forget_(token);return true})
@@ -129,7 +129,7 @@ function readMaking_(db){
   done.sort((a,b)=>b[0]-a[0]);
   return {rev,day,total:today.length,open:open.slice(-80),done:done.slice(0,12).map(v=>v[1]),doneCount:done.length};
 }
-// ----- Quầy đã đóng, phiếu chốt ca, tiền cuối ngày -----
+// ----- Quầy đã đóng, phiếu chốt ca -----
 // Chốt ca xong, đăng nhập lại chỉ để xem: thuộc tính viewShift giữ mã ca đã chốt đang được xem. Mọi thao tác ghi bị chặn.
 // Phiếu chốt nằm ở cột G.slip của trang ngày bán hàng, mỗi dòng là "Nhãn: giá trị".
 const VIEW_ACTIONS=['init','menu','categoryList','request','priorDue','orderPage','preview','detail','ledger','report','balances','making','slip','gaps'];
@@ -149,7 +149,7 @@ function viewPatch_(action){
   const p=props_(),db=SpreadsheetApp.openById(p.getProperty('db')),{row}=lastShift_(db);
   check_(row&&row[0]===p.getProperty('sessionShift')&&row[4]!==G.open,G.newShift);
   viewRow_=row;const day=fmt_(row[2]),open=[row[0],row[1],row[2],'',G.open];
-  saleDay_=()=>day;balances_=savedBalances_;autoCloseIfDue_=(d,now,info)=>{if(info)info.row=open;return false};
+  saleDay_=()=>day;autoCloseIfDue_=(d,now,info)=>{if(info)info.row=open;return false};
   viewApi_(db,open);
 }
 function closedInfo_(){
@@ -172,26 +172,18 @@ function startShift_(token,pin){
   return {session,data:init_(session.token)};
 }
 function reopen_(db,s,last,row){
-  const now=fmt_(new Date(),'HH:mm dd/MM/yyyy'),day=fmt_(row[2]),p=props_(),cell=s.getRange(last,4),c=slipColumn_(s),old=String(s.getRange(last,c).getValue());
+  const now=fmt_(new Date(),'HH:mm dd/MM/yyyy'),cell=s.getRange(last,4),c=slipColumn_(s),old=String(s.getRange(last,c).getValue());
   cell.setNote([cell.getNote(),G.t.close+' '+(row[3] instanceof Date?fmt_(row[3],'HH:mm dd/MM'):'')+', '+G.t.again+' '+now].filter(Boolean).join('\n'));
-  // Tiền cuối ngày được đếm lại ở lần chốt sau. Số cũ vẫn nằm trong phiếu.
-  const key='balance.'+day,b=JSON.parse(p.getProperty(key)||'[null,null,null,null]'),d=dailyRow_(db,day);
-  b[2]=b[3]=null;p.setProperty(key,JSON.stringify(b));
-  if(d)d.s.getRange(d.i,11,1,2).setValues([['','']]);
   putSlip_(s,last,c,G.t.again+': '+now+(old?'\n'+old:''));
   s.getRange(last,4,1,20).setValues([['',G.open,...shiftLine_(last)]]);SpreadsheetApp.flush();
-}
-function dailyRow_(db,day){
-  const s=sheet_(db,G.daily),n=s.getLastRow()-1;if(n<1)return null;
-  const i=s.getRange(2,1,n,1).getValues().findIndex(r=>r[0] instanceof Date&&fmt_(r[0])===day);
-  return i<0?null:{s,i:i+2};
 }
 // Đọc mỗi bảng một lần trong lần gọi này. Chỉ dùng khi không còn ghi vào đơn và thu chi nữa.
 function memo_(){const read=rows_,m={};rows_=(db,n)=>m[n]||(m[n]=read(db,n))}
 // Mượn đường 'void' của api để giữ nguyên các bước kiểm tra phiên, khóa ghi và ca bán hàng.
 function through_(token,fn){void_=db=>fn(db);return api(token,'void')}
 function closeInfo_(token){return through_(token,db=>{memo_();return shiftInfo_(db,currentShift_(db))})}
-function shiftInfo_(db,c){const day=saleDay_(db);return {...c.preview,balances:balances_(db,day),review:review_(db,day)}}
+// Bản app cũ (v1.2.0) còn đọc balances lúc chốt ca: trả ô trống kèm dòng tiền trong ca, số đếm gửi về không lưu.
+function shiftInfo_(db,c){const n=null,t=c.preview.totals;return {...c.preview,balances:[n,n,n,n,t[5],t[6],n,n,n,n],review:review_(db,saleDay_(db))}}
 // Bill cần xem lại trước khi chốt: chưa thu, đã hoàn, giảm từ 20% trở lên.
 function review_(db,day){
   const out={unpaid:[],refunded:[],cut:[],prior:{count:0,amount:0}},revs=revisions_(db),days=new Map();
@@ -207,29 +199,15 @@ function review_(db,day){
   out.prior.amount=cents_(out.prior.amount);return out;
 }
 function cents_(v){return Math.round(v*100)/100}
-function closeCounter_(token,pin,expected,count){return locked_(()=>{
+function closeCounter_(token,pin,expected){return locked_(()=>{
   session_(token);check_(!viewing_(),G.viewOnly);verify_(pin);
   const p=props_(),db=SpreadsheetApp.openById(p.getProperty('db'));
   recover_(db);check_(!autoCloseIfDue_(db,new Date()),G.newShift);memo_();
   const c=currentShift_(db),{sheet,last,now,totals,preview}=c;
   if(JSON.stringify(expected)!==JSON.stringify(totals))return {changed:shiftInfo_(db,c)};
   const day=saleDay_(db),row=sheet.getRange(last,1,1,5).getValues()[0];
-  let b=balances_(db,day),why='';
-  if(count){
-    const has=v=>v!==null&&v!==undefined;
-    check_(validBalance_(count.cash)&&[count.bank,count.openCash,count.openBank].every(v=>!has(v)||validBalance_(v)),G.badCount);
-    const key='balance.'+day,a=JSON.parse(p.getProperty(key)||'[null,null,null,null]');
-    if(b[0]===null&&has(count.openCash))a[0]=cents_(count.openCash);
-    if(b[1]===null&&has(count.openBank))a[1]=cents_(count.openBank);
-    const open=b[0]===null?a[0]:b[0];why=str_(count.why||'',150).replace(/\s+/g,' ');
-    check_(open===null||!has(open)||why||cents_(count.cash-open-b[4])===0,G.needWhy);
-    a[2]=cents_(count.cash);a[3]=has(count.bank)?cents_(count.bank):null;
-    // Ô trống phải xóa trong bảng trước, nếu không syncBalances_ sẽ lấy lại số cũ.
-    if(a[3]===null){const d=dailyRow_(db,day);d.s.getRange(d.i,12).setValue('')}
-    p.setProperty(key,JSON.stringify(a));b=balances_(db,day);
-  }
   const col=slipColumn_(sheet),old=String(sheet.getRange(last,col).getValue());
-  const text=slipText_(row,now,preview,b,why,old);putSlip_(sheet,last,col,text);
+  const text=slipText_(row,now,preview,old);putSlip_(sheet,last,col,text);
   p.deleteProperty('session');p.deleteProperty('appSessions');
   sheet.getRange(last,4,1,20).setValues([[now,G.closed,...shiftLine_(last,totals)]]);SpreadsheetApp.flush();
   return {time:fmt_(now,'HH:mm'),count:totals[0],net:totals[7],day,lines:slipLines_(text)};
@@ -244,21 +222,14 @@ function slipColumn_(s){
 // Phiếu dài hơn chục dòng: giữ hàng thấp như các hàng khác, bấm vào ô là đọc được cả phiếu.
 function putSlip_(s,row,col,text){s.getRange(row,col).setValue(text);s.setRowHeightsForced(row,1,21)}
 function slipLines_(text){return text.split('\n').filter(Boolean).map(v=>{const i=v.indexOf(': ');return i<0?[v,'']:[v.slice(0,i),v.slice(i+2)]})}
-function balanceText_(b,why){
-  const t=G.t,m=G.money,out=[],put=(k,v)=>{if(v!==null&&v!==undefined)out.push([k,m(v)])};
-  if(b&&b[2]!==null){put(t.openCash,b[0]);put(t.expCash,b[6]);put(t.cash,b[2]);if(b[8]!==null)out.push([t.gapCash,b[8]?(b[8]>0?'+':'')+m(b[8]):t.same])}
-  if(why)out.push([t.why,why]);
-  if(b&&b[3]!==null){put(t.openBank,b[1]);put(t.expBank,b[7]);put(t.bank,b[3]);if(b[9]!==null)out.push([t.gapBank,b[9]?(b[9]>0?'+':'')+m(b[9]):t.same])}
-  return out;
-}
-function slipText_(row,now,p,b,why,old){
+function slipText_(row,now,p,old){
   const t=G.t,m=G.money,[,,income,refund,expense,cash,bank,,unpaid]=p.totals,a=[
     [t.day,fmt_(row[2],'dd/MM/yyyy')],[t.open,fmt_(row[2],'HH:mm dd/MM/yyyy')],[t.close,fmt_(now,'HH:mm dd/MM/yyyy')],
     [t.count,String(p.dayCount)],[t.pos,m(p.posRevenue)],[t.outside,m(p.dayOutside)],[t.sales,m(cents_(p.posRevenue+p.dayOutside))],
-    [t.income,m(cents_(income-p.outsideRevenue-p.extraRevenue))],[t.refund,m(refund)],[t.expense,m(expense)],[t.netCash,m(cash)],[t.netBank,m(bank)],[t.unpaid,m(unpaid)],...balanceText_(b,why)];
-  // Ca được mở lại rồi chốt lần nữa: giữ giờ và số tiền đếm của lần chốt trước.
+    [t.income,m(cents_(income-p.outsideRevenue-p.extraRevenue))],[t.refund,m(refund)],[t.expense,m(expense)],[t.netCash,m(cash)],[t.netBank,m(bank)],[t.unpaid,m(unpaid)]];
+  // Ca được mở lại rồi chốt lần nữa: giữ giờ của lần chốt trước.
   const was=slipLines_(old),last=was.find(v=>v[0]===t.close);
-  if(last){const c=was.find(v=>v[0]===t.cash),more=was.filter(v=>v[0]===t.before).map(v=>v[1]);a.push([t.before,[last[1]+(c?' · '+t.cash.toLowerCase()+' '+c[1]:''),...more].join(' | ')])}
+  if(last)a.push([t.before,[last[1],...was.filter(v=>v[0]===t.before).map(v=>v[1])].join(' | ')]);
   return a.map(v=>v.join(': ')).join('\n');
 }
 // Phiếu của một ngày. Không gửi ngày thì lấy ngày đã chốt gần nhất. Ca cũ hoặc ca tự đóng chưa có phiếu thì lập từ số liệu trong bảng.
@@ -269,23 +240,10 @@ function slip_(db,x){
   const shut=rows.filter(r=>r[4]!==G.open&&r[2] instanceof Date&&r[3] instanceof Date).map(r=>[fmt_(r[2]),r]),days=[...new Set(shut.map(v=>v[0]))].sort();
   const day=x.day||days[days.length-1]||'',t=G.t,m=G.money,num=v=>typeof v==='number'?m(v):'—';
   const list=shut.filter(v=>v[0]===day).map(v=>v[1]);
-  return {day,prev:days.filter(d=>d<day).pop()||'',next:days.find(d=>d>day)||'',slips:list.map((r,i)=>{
+  return {day,prev:days.filter(d=>d<day).pop()||'',next:days.find(d=>d>day)||'',slips:list.map(r=>{
     const text=at<0?'':String(r[at]),auto=r[4]===G.auto;if(text)return {auto,made:false,lines:slipLines_(text)};
-    return {auto,made:true,lines:[[t.day,fmt_(r[2],'dd/MM/yyyy')],[t.open,fmt_(r[2],'HH:mm dd/MM/yyyy')],[t.close,fmt_(r[3],'HH:mm dd/MM/yyyy')],[t.count,String(r[14])],[t.gross,num(r[15])],[t.income,num(r[16])],[t.refund,num(r[17])],[t.expense,num(r[18])],[t.netCash,num(r[19])],[t.netBank,num(r[20])],[t.unpaid,num(r[22])],...(i===list.length-1?balanceText_(savedBalances_(db,day),''):[])]};
+    return {auto,made:true,lines:[[t.day,fmt_(r[2],'dd/MM/yyyy')],[t.open,fmt_(r[2],'HH:mm dd/MM/yyyy')],[t.close,fmt_(r[3],'HH:mm dd/MM/yyyy')],[t.count,String(r[14])],[t.gross,num(r[15])],[t.income,num(r[16])],[t.refund,num(r[17])],[t.expense,num(r[18])],[t.netCash,num(r[19])],[t.netBank,num(r[20])],[t.unpaid,num(r[22])]]};
   })};
-}
-// Lệch tiền từng ngày trong tháng, chỉ những ngày đã nhập tiền cuối ngày.
-function gaps_(db,x){
-  check_(/^\d{4}-\d\d$/.test(x.month));
-  const s=sheet_(db,G.daily),n=s.getLastRow()-1,days={};if(n<1)return days;
-  const num=v=>typeof v==='number'?v:null;
-  for(const r of s.getRange(2,1,n,18).getValues()){
-    if(!(r[0] instanceof Date))continue;const day=fmt_(r[0]);if(day.slice(0,7)!==x.month||num(r[10])===null&&num(r[11])===null)continue;
-    days[day]={counted:num(r[10]),need:num(r[14]),gap:num(r[16]),bank:num(r[17]),why:''};
-  }
-  const t=sheet_(db,SHIFT_TAB),k=t.getLastRow()-1,at=k<1?-1:t.getRange(1,1,1,t.getLastColumn()).getValues()[0].indexOf(G.slip);
-  if(at>=0){const open=t.getRange(2,3,k,1).getValues();t.getRange(2,at+1,k,1).getValues().forEach(([v],i)=>{const d=v&&open[i][0] instanceof Date&&days[fmt_(open[i][0])],w=d&&slipLines_(String(v)).find(a=>a[0]===G.t.why);if(w)d.why=w[1]})}
-  return days;
 }
 // Tìm và lọc hóa đơn trên máy chủ, vì danh sách chỉ tải từng trang 30 bill.
 function plain_(v){return String(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d')}
@@ -332,7 +290,7 @@ function editLine_(db,x){
   check_(JSON.stringify(x.old)===JSON.stringify(now),'Khoản này vừa được sửa trên máy khác. Hãy tải lại rồi thử lại.');
   check_((next[0]===now[0]||CATS[r[3]].includes(next[0]))&&[CASH,BANK].includes(next[3]),'Kiểm tra danh mục và phương thức.');
   if(next[2]!==now[2]||next[3]!==now[3]){
-    // Tiền của ca đã chốt đã được đếm và lưu lại, nên không đổi số tiền hay phương thức nữa.
+    // Ca đã chốt thì phiếu đã lưu, nên không đổi số tiền hay phương thức nữa.
     const s=sheet_(db,SHIFT_TAB),open=s.getRange(s.getLastRow(),3).getValue();
     check_(r[10] instanceof Date&&open instanceof Date&&+r[10]>=+open,'Ca của khoản này đã chốt. Chỉ sửa được danh mục và mô tả.');
   }
@@ -346,14 +304,7 @@ function dayReport_(token,x){
   check_(x.period==='day');date_(x.day);
   const today=saleDay_;
   saleDay_=db=>{check_(x.day<=today(db),'Chưa có báo cáo của ngày này.');return x.day};
-  // balances_ gốc tạo dòng mới khi thiếu, nên ngày cũ đọc thẳng từ bảng, không ghi gì.
-  balances_=savedBalances_;
   return api(token,'report',{period:'day'});
-}
-function savedBalances_(db,day){
-  const s=sheet_(db,'Bao_cao_ngay'),n=s.getLastRow()-1;if(n<1)return null;
-  const i=s.getRange(2,1,n,1).getValues().findIndex(r=>r[0] instanceof Date&&fmt_(r[0])===day);
-  return i<0?null:s.getRange(i+2,9,1,10).getValues()[0].map(v=>typeof v==='number'?v:null);
 }
 function appReply_(v){return ContentService.createTextOutput(JSON.stringify(v)).setMimeType(ContentService.MimeType.JSON)}
 function doPost(e){
