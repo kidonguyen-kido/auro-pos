@@ -187,8 +187,8 @@ async function refreshState(){
   const active=state;track(true);
   try{
     const fresh=await api('init');if(state!==active)return;
-    const was=shut();Object.assign(state,fresh);store('state',fresh);
-    if(was!==shut()){paintShut();if(!busy&&!$('modal').open)go(tab)}$('shop').textContent=state.settings.name;
+    const was=JSON.stringify(state.closed||null);Object.assign(state,fresh);store('state',fresh);
+    if(was!==JSON.stringify(state.closed||null)){paintShut();if(!busy&&!$('modal').open)go(tab)}$('shop').textContent=state.settings.name;
     if(selling||tab===2){filters();products();if(selling)drawCart()}
     warm();
   }catch(e){if(state===active&&expired(e))fail(e);else if(state===active)notice('Đang dùng menu đã lưu trên máy. '+plain(e))}
@@ -243,24 +243,28 @@ function showSlips(r,shop=state.settings.name,fresh=false){
 
 /* ---------- Quầy đã đóng ---------- */
 // Chốt ca xong, đăng nhập lại trong cùng ngày bán hàng chỉ để xem. Máy chủ cũng chặn mọi thao tác ghi, ở đây chỉ ẩn nút cho gọn.
-const shut=()=>!!state?.closed,shutText='Quầy đã đóng, chỉ xem được. Bấm Mở lại ca ở màn hình Bán hàng để ghi tiếp.';
+const shut=()=>!!state?.closed;
+// Trước giờ mở (máy chủ quyết định) thì chưa mở ca được.
+const early=()=>!!state?.closed?.opens&&Date.now()+(auth?.offset||0)<state.closed.opens;
+const shutText=()=>'Quầy đã đóng, chỉ xem được. '+(early()?'Quầy mở lúc '+state.closed.openAt+'.':'Bấm '+(state.closed.same?'Mở lại ca':'Mở ca mới')+' ở màn hình Bán hàng để ghi tiếp.');
 const LOCKED=new Set(['newOrder','resume','reopen','checkout','pay','save','retry','propose','settlement','cancel','deleteInvoice','refund','entry','quickEntry','editEntry','void','edit','manageCats','sendNow','dropJob','fixJob','madeIt','remake']);
-let shutAt=0;
+let shutAt=0,openTimer;
 function paintShut(){
   document.documentElement.classList.toggle('shut',shut());shutAt=Date.now();
   $('logout').textContent=shut()?'Khóa':'Chốt ca';syncPill();
+  clearTimeout(openTimer);if(early())openTimer=setTimeout(()=>{if(auth&&shut())refreshShut();if(auth&&shut()&&tab===0&&!$('modal').open)go(0)},state.closed.opens-Date.now()-auth.offset+500);
 }
 function refreshShut(){shutAt=Date.now();refreshState()}
 function shutHome(){
-  const c=state.closed,n=queue().length;
-  show('<h1>Bán hàng</h1><article class="shutcard"><span class="sign" aria-hidden="true"><i>ĐÓNG</i></span><div class="grow"><h2>Quầy đã đóng</h2><p>'+(c.auto?'Ca tự chốt lúc':'Đã chốt ca lúc')+' '+c.time+' · ngày bán hàng '+vn(c.day)+'.</p><p class="muted">Bạn vẫn xem được hóa đơn, thu chi và báo cáo.</p></div><div class="row">'+btn('slip','Xem phiếu chốt','grow',c.day)+btn('startShift',c.same?'Mở lại ca':'Mở ca mới','primary grow')+'</div></article>'+
-    (n?'<article class="bad"><b>Còn '+n+' đơn trên máy này chưa gửi. Mở lại ca để gửi.</b></article>':'')+'<div class="lines"><div id="priorBox"></div></div><div class="launch"><div id="today"></div></div>');
+  const c=state.closed,n=queue().length,wait=early();
+  show('<h1>Bán hàng</h1><article class="shutcard"><span class="sign" aria-hidden="true"><i>ĐÓNG</i></span><div class="grow"><h2>Quầy đã đóng</h2><p>'+(c.auto?'Ca tự chốt lúc':'Đã chốt ca lúc')+' '+c.time+' · ngày bán hàng '+vn(c.day)+'.</p>'+(wait?'<p><b>Quầy mở lúc '+c.openAt+'.</b></p>':'')+'<p class="muted">Bạn vẫn xem được hóa đơn, thu chi và báo cáo.</p></div><div class="row">'+btn('slip','Xem phiếu chốt','grow',c.day)+(wait?'':btn('startShift',c.same?'Mở lại ca':'Mở ca mới','primary grow'))+'</div></article>'+
+    (n?'<article class="bad"><b>Còn '+n+' đơn trên máy này chưa gửi. '+(wait?'Đơn sẽ được gửi khi mở ca.':'Mở ca để gửi.')+'</b></article>':'')+'<div class="lines"><div id="priorBox"></div></div><div class="launch"><div id="today"></div></div>');
   priorBanner();today();
 }
 async function openAgain(code){
   const r=await rpc('startShift',auth.token,code);
   auth=r.session;auth.offset=auth.now-Date.now();store('auth',auth);closeBox();
-  start(r.data,false);notice(state.closed?shutText:'Quầy đang mở.',null,!state.closed);
+  start(r.data,false);notice(state.closed?shutText():'Quầy đang mở.',null,!state.closed);
 }
 const pinField=(id,label)=>field(id,label,'','type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required');
 function startShift(){
@@ -929,7 +933,8 @@ function today(){
   const box=$('today');if(!box||!state)return;
   todayOrders=cache.orders||todayOrders;const r=todayOrders,own=r&&r.day===state.today;
   const n=board&&board.day===state.today?board.total:own?(r.pages>1?r.list.length*(r.pages-1)+'+':r.list.length):'–';
-  box.innerHTML='<article><small>Số đơn hôm nay</small><strong>'+n+'</strong></article>'+btn('peek','<small>Doanh thu hôm nay</small><strong>'+(peek&&peek!=='wait'?peek:'<span class="hush '+(peek?'wait':'')+'"><i></i><i></i><i></i><i></i></span>')+'</strong>');
+  const when=shut()&&!state.closed.same?'ngày '+vn(state.closed.day).slice(0,5):'hôm nay';
+  box.innerHTML='<article><small>Số đơn '+when+'</small><strong>'+n+'</strong></article>'+btn('peek','<small>Doanh thu '+when+'</small><strong>'+(peek&&peek!=='wait'?peek:'<span class="hush '+(peek?'wait':'')+'"><i></i><i></i><i></i><i></i></span>')+'</strong>');
   box.querySelector('[data-act=peek]').setAttribute('aria-label',peek&&peek!=='wait'?'Doanh thu '+peek+'. Chạm để che':'Doanh thu. Chạm để xem');
 }
 function showSales(){
@@ -1100,7 +1105,7 @@ const actions={
   },
   peek:showSales,madeIt:id=>markJob(id,true),remake:id=>markJob(id,false),theme:setTheme,install:installApp
 };
-document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled)run(()=>shut()&&LOCKED.has(b.dataset.act)?notice(shutText):actions[b.dataset.act](b.dataset.val),b)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled)run(()=>shut()&&LOCKED.has(b.dataset.act)?notice(shutText()):actions[b.dataset.act](b.dataset.val),b)});
 document.addEventListener('keydown',e=>{if(!$('lock').hidden&&!$('modal').open&&!busy){if(/^\d$/.test(e.key))run(()=>press(e.key));else if(e.key==='Backspace')press('del')}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;checkExpiry();if(shut())refreshShut();if(state){flush();priorBanner();sendTicks();watchBoard()}navigator.serviceWorker?.getRegistration().then(r=>r?.update()).catch(()=>{})});
 addEventListener('online',()=>{offline=false;tries=0;syncPill();flush();sendTicks();watchBoard()});

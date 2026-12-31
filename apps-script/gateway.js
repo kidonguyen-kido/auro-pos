@@ -138,10 +138,13 @@ function viewing_(){const p=props_(),v=p.getProperty('viewShift');return !!v&&v=
 // Trước 02:00 vẫn là ngày bán hàng hôm trước.
 function bizDay_(){return fmt_(new Date(Date.now()-2*3600000))}
 function lastShift_(db){const s=sheet_(db,SHIFT_TAB),last=s.getLastRow();return {s,last,row:last>1?s.getRange(last,1,1,5).getValues()[0]:null}}
-// Mã ca đã chốt nếu lần đăng nhập này chỉ để xem. Sang ngày bán hàng mới thì đăng nhập vẫn mở ca như trước.
+// Giờ mở ngày bán hàng. Từ 02:00 tới giờ này quầy luôn đóng, dù ca trước chốt tay hay tự chốt. Hẹn giờ trong Mã.gs cũng dùng giá trị này.
+const OPEN_AT='10:00';
+function early_(){const now=fmt_(new Date(),'HH:mm');return now>='02:00'&&now<OPEN_AT}
+// Mã ca đã chốt nếu lần đăng nhập này chỉ để xem. Tới giờ mở của ngày bán hàng mới thì đăng nhập mở ca.
 function closedShift_(db){
   const {row}=lastShift_(db);
-  return row&&row[4]!==G.open&&row[2] instanceof Date&&fmt_(row[2])>=bizDay_()?row[0]:'';
+  return row&&row[4]!==G.open&&row[2] instanceof Date&&(early_()||fmt_(row[2])>=bizDay_())?row[0]:'';
 }
 // Cho các hàm đọc của Mã.gs chạy trên ca đã chốt, chỉ có hiệu lực trong lần gọi này.
 function viewPatch_(action){
@@ -154,8 +157,8 @@ function viewPatch_(action){
 }
 function closedInfo_(){
   if(!viewRow_)return null;
-  const [,,open,end,status]=viewRow_;
-  return {day:fmt_(open),time:end instanceof Date?fmt_(end,'HH:mm'):'',auto:status===G.auto,same:fmt_(open)>=bizDay_()};
+  const [,,open,end,status]=viewRow_,same=fmt_(open)>=bizDay_(),[h,m]=OPEN_AT.split(':');
+  return {day:fmt_(open),time:end instanceof Date?fmt_(end,'HH:mm'):'',auto:status===G.auto,same,openAt:OPEN_AT,opens:!same&&early_()?+date_(fmt_(new Date()))+(h*60+ +m)*60000:0};
 }
 function init_(token){if(!viewRow_&&viewing_())viewPatch_('init');return {...api(token,'init'),closed:closedInfo_()}}
 // Mở ca từ màn hình quầy đã đóng. Cùng ngày bán hàng thì mở lại đúng ca vừa chốt và phải nhập PIN.
@@ -164,8 +167,9 @@ function startShift_(token,pin){
     session_(token);
     const p=props_(),db=SpreadsheetApp.openById(p.getProperty('db')),{s,last,row}=lastShift_(db);
     check_(viewing_()&&row&&row[0]===p.getProperty('sessionShift')&&row[4]!==G.open,G.newShift);
+    const same=fmt_(row[2])>=bizDay_();check_(same||!early_(),'Quầy mở lúc '+OPEN_AT+'.');
     recover_(db);
-    if(fmt_(row[2])>=bizDay_()){verify_(pin);reopen_(db,s,last,row)}
+    if(same){verify_(pin);reopen_(db,s,last,row)}
     forget_(token);
     return login_(db);
   });
