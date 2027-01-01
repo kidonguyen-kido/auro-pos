@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='v1.2.3';
+const VERSION='v1.2.4';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf=new Intl.NumberFormat('vi-VN');
@@ -662,8 +662,8 @@ function reason(action,id){
   });
 }
 async function settlement(key){
-  const r=await api('request',{key}),d=r.total-r.old;
-  dialog('Điều chỉnh hóa đơn',pair('Tổng cũ',money(r.old))+pair('Tổng mới',money(r.total))+pair(d<0?'Cần hoàn':'Cần thu thêm',money(Math.abs(d)),'total')+(d?select('settleMethod','Phương thức',methods):''),
+  const r=await api('request',{key}),d=r.total-r.old,o=orders.find(v=>v.id===r.id)||await api('detail',{id:r.id}),past=d&&o.day<state.today;
+  dialog('Điều chỉnh hóa đơn',pair('Tổng cũ',money(r.old))+pair('Tổng mới',money(r.total))+pair(d<0?'Cần hoàn':'Cần thu thêm',money(Math.abs(d)),'total')+(d?select('settleMethod','Phương thức',methods,past?o.method:undefined):'')+(past?'<p class="muted">'+'Khoản này tính vào ngày '+vn(o.day)+' là ngày bán của bill, không tính vào hôm nay. Số tổng và phiếu chốt của ngày đó sẽ được tính lại.'+'</p>':''),
     d<0?'Xác nhận đã hoàn':d>0?'Xác nhận đã thu':'Xác nhận cập nhật',async()=>{
       const o=await api('settle',{...r,confirmed:true,method:d?val('settleMethod'):''});
       cache={};go(1);showReceipt(o);

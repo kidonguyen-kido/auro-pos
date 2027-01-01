@@ -6,7 +6,7 @@ const G={open:'Đang mở',auto:'Đã chốt tự động',closed:'Đã chốt',
   ledger:'Thu_chi',
   e:{cannot:'Không sửa được khoản này.',voided:'Khoản này đã bị hủy.',stale:'Khoản này vừa được sửa trên máy khác. Hãy tải lại rồi thử lại.',check:'Kiểm tra danh mục và phương thức.',day:'Chọn một ngày bán hàng trong vòng một năm, không quá hôm nay.',
     gone:'Không thấy hóa đơn. Hãy tải lại danh sách.',notPaid:'Chỉ đổi được hóa đơn đã trả và không có khoản sửa đang chờ.',staleBill:'Hóa đơn này vừa được sửa trên máy khác. Hãy tải lại rồi thử lại.',
-    edited:'Sửa',was:'trước',dayWas:'ngày',income:'Khoản thu',expense:'Khoản chi',bill:'Bill',outside:'Bán hàng ngoài POS'},
+    edited:'Sửa',was:'trước',dayWas:'ngày',income:'Khoản thu',expense:'Khoản chi',bill:'Bill',changed:'đã sửa đơn',doneAt:'sửa lúc',outside:'Bán hàng ngoài POS'},
   slip:'Phiếu chốt ca',slipNote:'App tự ghi lúc chốt ca và đọc lại để hiện phiếu. Không sửa bằng tay.',
   viewOnly:'Quầy đã đóng, chỉ xem được. Muốn bán tiếp, hãy cập nhật app rồi bấm Mở lại ca.',newShift:'SESSION: Ca đã thay đổi. Vui lòng nhập PIN để vào lại.',
   money:n=>(n<0?'−':'')+String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+$)/g,'.')+' ₫',
@@ -349,6 +349,25 @@ function changeMethod_(db,x){
   commit_(db,[[G.orders,i+2,[r]],[REV,s.getLastRow()+1,[[key,id,o.version,r[9],r[9],JSON.stringify(was),'METHOD',now,now,x.to]]]]);
   settleFix_(db);return detail_(db,id);
 }
+// ----- Sửa bill của ngày cũ -----
+// Khoản thu thêm hay hoàn lại thuộc ngày bán và ca đã thu tiền của bill đó, không phải ngày đang sửa. Giờ sửa thật được ghi ở cuối mô tả.
+function backdate_(db,steps){
+  const step=steps.find(s=>s[0]===G.ledger);if(!step)return steps;
+  const row=step[2][0],o=rows_(db,G.orders).find(r=>r[0]===row[8]),e=G.e;
+  if(!o||!(o[3] instanceof Date&&o[4] instanceof Date)||fmt_(o[3])===fmt_(row[1]))return steps;
+  row[5]+=' · '+e.doneAt+' '+fmt_(row[10],'HH:mm dd/MM/yyyy');row[1]=date_(fmt_(o[3]));row[2]=o[4];row[10]=o[4];
+  markFix_([closedAt_(shiftList_(db),o[4])],e.bill+' #'+o[1]+' '+e.changed+' · '+(row[3]==='INCOME'?'+':'−')+G.money(row[6])+' '+row[7]);
+  return steps;
+}
+// Chỉ có hiệu lực trong lần gọi này. Gọi sau nearSetup_ để phần tính lại ca vẫn đọc đủ bảng.
+function backSetup_(){
+  const settle=settle_;
+  settle_=(db,x)=>{
+    settleFix_(db);const commit=commit_;let o;commit_=(d,steps)=>commit(d,backdate_(d,steps));
+    try{o=settle(db,x)}finally{commit_=commit}
+    settleFix_(db);return o;
+  };
+}
 // ----- Tính lại ca đã chốt -----
 // Dòng ca đã chốt và phiếu chốt là số lưu sẵn. Sửa một khoản thuộc ca đó thì tính lại từ bảng đơn và thu chi. Tiền đã đếm giữ nguyên.
 // Việc cần làm được ghi vào thuộc tính shiftFix trước khi sửa, nên lỡ đứt giữa chừng thì lần sau làm nốt.
@@ -507,7 +526,7 @@ function appReply_(v){return ContentService.createTextOutput(JSON.stringify(v)).
 function doPost(e){
   try{
     // Chỉ có hiệu lực trong lần gọi này.
-    session_=appSessionCheck_();nearSetup_();withProductReport_=markItems_;
+    session_=appSessionCheck_();nearSetup_();backSetup_();withProductReport_=markItems_;
     const {fn,args}=JSON.parse(e.postData.contents);
     check_(Object.prototype.hasOwnProperty.call(APP_REMOTE,fn)&&Array.isArray(args),'Yêu cầu không hợp lệ.');
     return appReply_({ok:true,result:APP_REMOTE[fn](...args)});
