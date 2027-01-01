@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='v1.2.2';
+const VERSION='v1.2.3';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf=new Intl.NumberFormat('vi-VN');
@@ -247,7 +247,7 @@ const shut=()=>!!state?.closed;
 // Trước giờ mở (máy chủ quyết định) thì chưa mở ca được.
 const early=()=>!!state?.closed?.opens&&Date.now()+(auth?.offset||0)<state.closed.opens;
 const shutText=()=>'Quầy đã đóng, chỉ xem được. '+(early()?'Quầy mở lúc '+state.closed.openAt+'.':'Bấm '+(state.closed.same?'Mở lại ca':'Mở ca mới')+' ở màn hình Bán hàng để ghi tiếp.');
-const LOCKED=new Set(['newOrder','resume','reopen','checkout','pay','save','retry','propose','settlement','cancel','deleteInvoice','refund','entry','quickEntry','editEntry','void','edit','manageCats','sendNow','dropJob','fixJob','madeIt','remake']);
+const LOCKED=new Set(['newOrder','resume','reopen','checkout','pay','save','retry','propose','settlement','cancel','deleteInvoice','refund','changeMethod','entry','quickEntry','editEntry','void','edit','manageCats','sendNow','dropJob','fixJob','madeIt','remake']);
 let shutAt=0,openTimer;
 function paintShut(){
   document.documentElement.classList.toggle('shut',shut());shutAt=Date.now();
@@ -592,7 +592,7 @@ function invoiceCard(o){
     <small>${vn(o.day)} · ${o.time} · ${esc(o.method||o.type)}</small><div class="row"><strong class="grow">${money(o.total)}</strong>${current?'<span class="hint"></span>':''}</div>`;
   return `<article class="bill">${current?`<details data-bill="${esc(o.id)}"><summary>${head}</summary><div class="items" aria-live="polite"></div></details>`:head}<div class="row acts">
     ${btn('deleteInvoice','Xóa','plain bad',o.id)}${o.status==='UNPAID'?btn('cancel','Hủy','plain bad',o.id)+btn('reopen','Mở đơn','',o.id):
-      (o.pending?btn('settlement','Xử lý chênh lệch','primary',o.pending):o.status==='PAID'?btn('reopen','Sửa đơn','',o.id):'')+(o.status==='PAID'&&!o.pending&&o.total?btn('refund','Hoàn tiền','plain bad',o.id):'')+btn('view','Xem / In','',o.id)}</div></article>`;
+      (o.pending?btn('settlement','Xử lý chênh lệch','primary',o.pending):o.status==='PAID'?btn('reopen','Sửa đơn','',o.id):'')+(o.status==='PAID'&&!o.pending?btn('changeMethod','Đổi thanh toán','',o.id):'')+(o.status==='PAID'&&!o.pending&&o.total?btn('refund','Hoàn tiền','plain bad',o.id):'')+btn('view','Xem / In','',o.id)}</div></article>`;
 }
 document.addEventListener('toggle',async e=>{
   const box=e.target;
@@ -639,8 +639,20 @@ function showReceipt(o,update){
   $('printer').innerHTML=o.no?html:'';
   const fresh=!o.no,mark=fresh||update?'<div class="done"><svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="25"/><path d="M15 27l8 8 15-17" '+(update?'style="animation:none"':'')+'/></svg><b>'+(update?'Đã lưu đơn #'+esc(o.no):'Đã thu tiền'+(o.change?' · Trả lại '+money(o.change):''))+'</b></div>':'';
   dialog('Hóa đơn',mark+html+'<div class="row">'+btn('close','Xong','grow')+btn('print',o.no?'In / Lưu PDF':'Chờ số hóa đơn…','primary grow')+'</div>');
+  // Chỉ hiện trên màn hình, không in ra giấy.
+  if(o.paidLog)$('content').querySelector('.paper').insertAdjacentHTML('afterend',o.paidLog.map(v=>'<small class="was-entry">Đã đổi thanh toán '+esc(v.at)+' · '+esc(v.from)+' → '+esc(v.to)+'</small>').join(''));
   $('content').querySelector('[data-act=print]').disabled=!o.no;
   receipt=o.id;if(update)$('modal').scrollTop=scroll;
+}
+// Đổi phương thức của hóa đơn đã trả. Số tiền không đổi.
+async function changeMethod(id){
+  const o=await api('detail',{id}),key=uuid(),to=methods.find(m=>m!==o.method),past=orders.find(v=>v.id===id)?.day<state.today;
+  if(o.status!=='PAID'||o.pending)return notice('Chỉ đổi được hóa đơn đã trả.');
+  dialog('Đổi thanh toán · #'+esc(o.no),(o.adjusted?'':pair('Số tiền',money(o.total)))+pair('Đang ghi',esc(o.method))+pair('Đổi thành',esc(to),'total')+(o.adjusted?'<p class="muted">Chỉ đổi khoản khách trả ban đầu. Khoản thu thêm hay hoàn lại khi sửa đơn giữ nguyên.</p>':'')+(past?'<p class="muted">Ngày đã qua có ca đã chốt: số tổng và phiếu chốt của ca đó sẽ được tính lại.</p>':'')+
+    (to===bank?tick('got','Đã nhận đủ tiền chuyển khoản').replace('<input','<input required'):''),'Đổi sang '+esc(to.toLowerCase()),async()=>{
+    await api('changeMethod',{id,key,from:o.method,to});
+    cache={};peek='';closeBox();loadOrders(pageNo);notice('Bill #'+o.no+' đã đổi sang '+to.toLowerCase()+'.',null,true);
+  });
 }
 function reason(action,id){
   const o=orders.find(v=>v.id===id);
@@ -716,14 +728,15 @@ function entryNote(v){
 }
 function editEntry(id){
   const v=cache.ledger?.find(v=>v.id===id);if(!v)return notice('Hãy tải lại danh sách rồi thử lại.');
-  const {desc,log}=entryParts(v.note),open=v.day===state.today,cats=state.categories[v.type];
-  dialog(v.type==='INCOME'?'Sửa khoản thu':'Sửa khoản chi',field('date','Ngày bán hàng',v.day,'type="date" readonly')+select('cat','Danh mục',cats.includes(v.category)?cats:[v.category,...cats],v.category)+
-    amountField('amount','Số tiền (₫)',v.amount)+field('desc','Mô tả',desc,'maxlength="300" required')+select('via','Phương thức',methods,v.method)+(open?'':'<p>Ca này đã chốt nên chỉ sửa được danh mục và mô tả.</p>')+(log.length?entryNote(v).replace(/^<p>[^]*?<\/p>/,''):''),'Lưu thay đổi',async()=>{
-    await api('editEntry',{id,category:val('cat'),amount:number('amount'),note:val('desc'),method:val('via'),old:[v.category,desc,v.amount,v.method]});
+  const {desc,log}=entryParts(v.note),cats=state.categories[v.type];
+  dialog(v.type==='INCOME'?'Sửa khoản thu':'Sửa khoản chi',field('date','Ngày bán hàng',v.day,'type="date" required min="'+shiftDay(state.today,-365)+'" max="'+state.today+'"')+select('cat','Danh mục',cats.includes(v.category)?cats:[v.category,...cats],v.category)+
+    amountField('amount','Số tiền (₫)',v.amount)+field('desc','Mô tả',desc,'maxlength="300" required')+select('via','Phương thức',methods,v.method)+'<p class="muted" id="dayHint"></p>'+(log.length?entryNote(v).replace(/^<p>[^]*?<\/p>/,''):''),'Lưu thay đổi',async()=>{
+    await api('editEntry',{id,category:val('cat'),amount:number('amount'),note:val('desc'),method:val('via'),day:val('date'),oldDay:v.day,old:[v.category,desc,v.amount,v.method]});
     delete cache.ledger;forgetReports();peek='';closeBox();ledger();notice('Đã sửa khoản này.',null,true);
   });
   $('content').insertAdjacentHTML('beforeend',btn('void','Hủy ghi nhận khoản này','plain bad full',id));
-  if(!open)$('amount').disabled=$('via').disabled=true;
+  const hint=()=>{const d=val('date');$('dayHint').textContent=(d&&d!==v.day?'Khoản này sẽ chuyển sang và tính vào ngày '+vn(d)+'. ':'')+(v.day<state.today||d&&d<state.today?'Ngày đã qua có ca đã chốt: số tổng và phiếu chốt của ca đó sẽ được tính lại.':'')};
+  $('date').oninput=hint;hint();
 }
 function entry(type,v={}){
   const id=uuid();
@@ -1110,7 +1123,7 @@ const actions={
     cart=blank();persist();delete cache.orders;go(1);if(o.pending)await settlement(o.pending);
   },
   orderPage:p=>{loadOrders(+p);window.scrollTo(0,0)},reopen,settlement,view:async id=>showReceipt(await api('detail',{id})),print:()=>window.print(),
-  refund:id=>reason('refund',id),void:id=>reason('void',id),editEntry,
+  refund:id=>reason('refund',id),void:id=>reason('void',id),editEntry,changeMethod,
   cancel:async id=>{
     if(attempt?.data.id===id)return notice('Kiểm tra giao dịch đang chờ trước.');
     if(!await ask('Hủy đơn chưa thanh toán?','Hủy đơn',true))return;
